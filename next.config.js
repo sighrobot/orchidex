@@ -4,6 +4,9 @@ const path = require('path');
 const nextConfig = {
   reactStrictMode: false,
 
+  // Don't have `next dev` write AGENTS.md; CLAUDE.md points at the bundled docs.
+  agentRules: false,
+
   typescript: {
     ignoreBuildErrors: true,
   },

@@ -66,6 +66,7 @@ lib/
 - **SWR hooks** (`useGrex`, `useDate`, `useProgeny`, etc.) wrap client-side fetches to `/api/` routes
 - **SCSS modules** (`*.module.scss`) for component-scoped styles alongside Tailwind utilities
 - **Dynamic route params** are typed as Promises in Next.js 15+ (e.g., `params: Promise<{ genus: string }>`)
+- **Next.js docs** for the installed version ship in `node_modules/next/dist/docs/`; check them before relying on remembered Next.js APIs, since Next 16 changed several
 
 ## Database
 
