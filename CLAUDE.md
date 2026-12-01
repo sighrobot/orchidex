@@ -4,14 +4,14 @@ Orchidex is a web app for exploring orchid species and hybrids. Users can visual
 
 ## Tech Stack
 
-- **Framework**: Next.js 15 (App Router, React 19, Server Components)
+- **Framework**: Next.js 16 (App Router, React 19, Server Components)
 - **Language**: TypeScript (strict null checks, but `strict: false` overall)
 - **Database**: PostgreSQL via Supabase, queried directly with `pg` (no ORM)
 - **Auth**: Supabase Auth (OTP-based email login)
 - **Styling**: Tailwind CSS v4 + SCSS modules for component-level styles
 - **UI Components**: shadcn/ui (new-york style, Radix primitives, Lucide icons)
 - **Data Fetching**: SWR for client-side, direct SQL for server-side
-- **Visualization**: Vega-Lite, Nivo (treemaps), Cytoscape (network graphs)
+- **Visualization**: Vega-Lite, Cytoscape (network graphs)
 - **Deployment**: Vercel
 
 ## Commands
@@ -20,7 +20,7 @@ Orchidex is a web app for exploring orchid species and hybrids. Users can visual
 - `npm run build` — production build
 - `npm run start` — start production server
 
-No test runner or lint script is configured in package.json.
+No test runner or linter is configured.
 
 ## Project Structure
 
@@ -39,7 +39,7 @@ app/                          # Next.js App Router
 components/                   # React components
   grex/                       # Hybrid display (card, name, parentage, etc.)
   search/                     # Search UI (autocomplete)
-  viz/                        # Visualizations (progeny map, treemap)
+  viz/                        # Visualizations (ancestry, parentage treemap)
   vega-lite/                  # Vega-Lite chart wrappers
   components/ui/              # shadcn/ui primitives
 lib/
@@ -65,7 +65,8 @@ lib/
 - **Direct SQL queries** via `pg` pool — no ORM, no query builder
 - **SWR hooks** (`useGrex`, `useDate`, `useProgeny`, etc.) wrap client-side fetches to `/api/` routes
 - **SCSS modules** (`*.module.scss`) for component-scoped styles alongside Tailwind utilities
-- **Dynamic route params** are typed as Promises in Next.js 15 (e.g., `params: Promise<{ genus: string }>`)
+- **Dynamic route params** are typed as Promises in Next.js 15+ (e.g., `params: Promise<{ genus: string }>`)
+- **Next.js docs** for the installed version ship in `node_modules/next/dist/docs/`; check them before relying on remembered Next.js APIs, since Next 16 changed several
 
 ## Database
 
@@ -81,7 +82,6 @@ Connection uses `SB_PG_POOL_URL` env variable via `lib/storage/pool.ts`.
 ## Code Style
 
 - **Prettier**: single quotes, JSX single quotes
-- **ESLint**: extends `react-app`, with import ordering enforced
 - **Naming**: PascalCase components, camelCase functions/hooks, UPPER_SNAKE_CASE constants
 - **Imports**: ordered by builtin → external → internal → parent → sibling → index → type
 

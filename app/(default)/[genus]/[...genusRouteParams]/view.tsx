@@ -153,10 +153,6 @@ export default function GrexView({
               hidden: grex.hypothetical,
               component: () => <ProgenyList grex={grex} />,
             },
-            // {
-            //   label: `Progeny Map (Alpha)`,
-            //   component: () => <ProgenyMap grex={grex} />,
-            // },
           ]}
         />
       </div>
