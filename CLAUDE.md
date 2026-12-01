@@ -4,7 +4,7 @@ Orchidex is a web app for exploring orchid species and hybrids. Users can visual
 
 ## Tech Stack
 
-- **Framework**: Next.js 15 (App Router, React 19, Server Components)
+- **Framework**: Next.js 16 (App Router, React 19, Server Components)
 - **Language**: TypeScript (strict null checks, but `strict: false` overall)
 - **Database**: PostgreSQL via Supabase, queried directly with `pg` (no ORM)
 - **Auth**: Supabase Auth (OTP-based email login)
@@ -65,7 +65,7 @@ lib/
 - **Direct SQL queries** via `pg` pool — no ORM, no query builder
 - **SWR hooks** (`useGrex`, `useDate`, `useProgeny`, etc.) wrap client-side fetches to `/api/` routes
 - **SCSS modules** (`*.module.scss`) for component-scoped styles alongside Tailwind utilities
-- **Dynamic route params** are typed as Promises in Next.js 15 (e.g., `params: Promise<{ genus: string }>`)
+- **Dynamic route params** are typed as Promises in Next.js 15+ (e.g., `params: Promise<{ genus: string }>`)
 
 ## Database
 

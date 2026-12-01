@@ -10,7 +10,7 @@ const nextConfig = {
 
   // Lets any stylesheet `@use 'theme' as t;` (styles/_theme.scss).
   sassOptions: {
-    includePaths: [path.join(__dirname, 'styles')],
+    loadPaths: [path.join(__dirname, 'styles')],
   },
 };
 
