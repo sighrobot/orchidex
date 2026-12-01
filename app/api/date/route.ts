@@ -2,6 +2,8 @@ import { ID_FIELDS, SEARCH_FIELDS } from 'lib/constants';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from 'lib/storage/pg';
 
+const MAX_LIMIT = 1000;
+
 export async function GET(req: NextRequest) {
   const { limit, genus, latest } = Object.fromEntries(req.nextUrl.searchParams);
 
@@ -24,19 +26,20 @@ export async function GET(req: NextRequest) {
     ', '
   )} FROM rhs WHERE epithet != '' AND `;
 
+  const values: unknown[] = [];
+
   if (genus) {
-    expr += `lower(genus) = '${genus}' AND `;
+    values.push(genus);
+    expr += `lower(genus) = $${values.length} AND `;
   }
 
   expr += `date_of_registration != '' ORDER BY date_of_registration DESC, id::int DESC`;
 
-  if (limit) {
-    expr += ` LIMIT ${limit}`;
-  } else {
-    expr += ' LIMIT 100';
-  }
+  const n = parseInt(limit, 10);
+  values.push(Number.isFinite(n) ? Math.min(MAX_LIMIT, Math.max(1, n)) : 100);
+  expr += ` LIMIT $${values.length}`;
 
-  const json = await query(expr);
+  const json = await query(expr, values);
 
   let last7Days = json;
 

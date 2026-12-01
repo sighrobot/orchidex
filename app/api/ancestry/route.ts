@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     FROM
       rhs
     WHERE
-      id = '${id}'
+      id = $1
     UNION ALL
     SELECT
       rhs.*,
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   FROM
     ancestry WHERE genus != lower(genus)`;
 
-  const json = await query(q);
+  const json = await query(q, [id]);
 
   return NextResponse.json(json, { status: 200 });
 }
