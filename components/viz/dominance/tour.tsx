@@ -115,7 +115,7 @@ export function buildTour(
       <>
         Each column is one year of orchid hybrids registered with the Royal
         Horticultural Society, split into {bars}. In {start + peakYear},{' '}
-        {name(leaderThen)} made up {pct(shareIn(peakYear, leaderThen))} of
+        {name(leaderThen)} made up {pct(shareIn(peakYear, leaderThen))} of{' '}
         {counted}.
       </>
     ),
@@ -137,8 +137,8 @@ export function buildTour(
       leaderThen === leaderNow ? (
         <>
           Follow a color to see a {one} rise and fall. {name(leaderThen)} led
-          early hybridizing and still leads, with {pct(thenNow)} of
-          {counted} in {end}.
+          early hybridizing and still leads, with {pct(thenNow)} of {counted} in{' '}
+          {end}.
         </>
       ) : (
         <>
