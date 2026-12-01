@@ -31,7 +31,7 @@ const pct = (share: number) =>
 export function buildTour(
   p: Prepared,
   { start, end, groups }: DominanceData,
-  { one, many, italic, bars, gone, focus: focusName }: KindConfig,
+  { one, many, italic, bars, gone, counted, focus: focusName }: KindConfig,
 ): TourStep[] {
   if (!p.nYears) return [];
   const full: View = { x0: start, x1: end + 1, y0: 0, y1: 1 };
@@ -116,7 +116,7 @@ export function buildTour(
         Each column is one year of orchid hybrids registered with the Royal
         Horticultural Society, split into {bars}. In {start + peakYear},{' '}
         {name(leaderThen)} made up {pct(shareIn(peakYear, leaderThen))} of
-        registrations.
+        {counted}.
       </>
     ),
     select: [],
@@ -138,7 +138,7 @@ export function buildTour(
         <>
           Follow a color to see a {one} rise and fall. {name(leaderThen)} led
           early hybridizing and still leads, with {pct(thenNow)} of
-          registrations in {end}.
+          {counted} in {end}.
         </>
       ) : (
         <>
