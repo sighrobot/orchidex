@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
     FROM 
         rhs
     WHERE 
-        id = '${id}' -- Replace with the actual id of the given orchid
+        id = $1
 
     UNION ALL
 
@@ -32,7 +32,9 @@ SELECT
     MAX(generation) AS deepest_generation
 FROM 
     progeny_depth;
-      `);
+      `,
+    [id]
+  );
 
   return NextResponse.json(json, { status: 200 });
 }

@@ -4,6 +4,16 @@ import { query } from 'lib/storage/pg';
 
 type Params = Promise<{ id: string; level: string }>;
 
+// Columns the progeny list can sort by. `parent_name` is sorted again on the
+// client; the server only needs a stable order for it.
+const SORT_COLUMNS: Record<string, string> = {
+  epithet: 'epithet',
+  parent_name: 'seed_parent_epithet',
+  date_of_registration: 'date_of_registration',
+  registrant_name: 'registrant_name',
+  first_order_progeny_count: 'first_order_progeny_count',
+};
+
 export async function GET(req: NextRequest, { params }: { params: Params }) {
   const { searchParams } = req.nextUrl;
   const sortBy = searchParams.get('sortBy');
@@ -17,6 +27,8 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
   }
 
   const level = rawLevel + 1;
+  const sortColumn = SORT_COLUMNS[sortBy ?? ''] ?? SORT_COLUMNS.epithet;
+  const sortDirection = direction === 'desc' ? 'DESC' : 'ASC';
 
   const json = await query(`
     WITH RECURSIVE progeny_tree AS (
@@ -26,7 +38,7 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
         FROM 
             rhs
         WHERE 
-            id = '${id}' -- Replace with the actual id of the given orchid
+            id = $1
 
         UNION ALL
 
@@ -38,7 +50,7 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
         INNER JOIN 
             progeny_tree pt ON (o.seed_parent_id = pt.id OR o.pollen_parent_id = pt.id)
         WHERE
-            pt.generation < ${level} -- Replace N with the desired depth
+            pt.generation < $2
     )
             
     , progeny_with_count AS (
@@ -78,14 +90,14 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
     FROM 
         rhs, combined_generations
     WHERE
-        rhs.id = combined_generations.id AND rhs.id != '${id}'
+        rhs.id = combined_generations.id AND rhs.id != $1
     ORDER BY
-        ${
-          sortBy === 'parent_name' ? 'seed_parent_epithet' : sortBy
-        } ${direction}
+        ${sortColumn} ${sortDirection}
     LIMIT
         10000
-  `);
+  `,
+    [id, level]
+  );
 
   return NextResponse.json(json, { status: 200 });
 }

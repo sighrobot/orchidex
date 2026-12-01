@@ -15,13 +15,16 @@ export async function GET(req: NextRequest) {
     "registrant_name != ''",
   ];
 
+  const values: string[] = [];
+
   if (genus) {
-    where.push(`lower(genus) = '${genus}'`);
+    values.push(genus);
+    where.push(`lower(genus) = $1`);
   }
 
   const sql = `${select} ${where.join(' AND ')} ${aggr.join(' ')}`;
 
-  const json = await query(sql);
+  const json = await query(sql, values);
 
   return NextResponse.json(json, { status: 200 });
 }
