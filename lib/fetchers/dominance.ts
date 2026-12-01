@@ -2,7 +2,7 @@ import { GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
 import { queryOrThrow } from 'lib/storage/pg';
 
 // What a dominance chart splits each year's registrations by.
-export type DominanceKind = 'genus' | 'registrant';
+export type DominanceKind = 'genus' | 'registrant' | 'originator';
 
 export type DominanceGroup = {
   name: string;
@@ -31,14 +31,18 @@ const FIRST_YEAR = 1857;
 const COLUMN: Record<DominanceKind, string> = {
   genus: 'genus',
   registrant: 'registrant_name',
+  originator: 'originator_name',
 };
 
 // Rows each kind leaves out, beyond those every kind does. "O/U" is the
-// registry's mark for an unknown registrant, so it isn't anyone's share of
-// registrations; those orchids still count toward their genus.
+// registry's mark for an unknown registrant or originator, so it isn't
+// anyone's share of registrations; those orchids still count toward their
+// genus. Natural hybrids carry a note in place of an originator.
 const EXCLUDE: Record<DominanceKind, string> = {
   genus: '',
   registrant: `AND registrant_name != 'O/U'`,
+  originator: `AND originator_name != 'O/U'
+    AND originator_name NOT LIKE 'This is a natural hybrid%'`,
 };
 
 const sql = (kind: DominanceKind) => `

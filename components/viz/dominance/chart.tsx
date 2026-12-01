@@ -227,7 +227,7 @@ export default function DominanceChart({
 }) {
   const { start, end, currentYear, groups } = data;
   const cfg = KINDS[kind];
-  const { palette, one, many } = cfg;
+  const { palette, one, many, counted } = cfg;
   const colorOf = (g: number) => palette[g % palette.length];
   const prepared = React.useMemo(
     () => prepare(data, palette.length),
@@ -1170,7 +1170,7 @@ export default function DominanceChart({
     {
       value: 'all',
       label: 'All-time',
-      title: `The ${allCount} ${many} with the most registrations ever, of those in the last year shown`,
+      title: `The ${allCount} ${many} with the most ${counted} ever, of those in the last year shown`,
     },
     {
       value: 'current',
@@ -1180,7 +1180,7 @@ export default function DominanceChart({
           {end}
         </>
       ),
-      title: `The ${latestCount} ${many} with the most registrations ${yearWord}`,
+      title: `The ${latestCount} ${many} with the most ${counted} ${yearWord}`,
     },
   ];
 
@@ -1294,7 +1294,7 @@ export default function DominanceChart({
           className={style.canvas}
           data-zoomed={zoomed}
           role='img'
-          aria-label={`Share of orchid hybrid registrations by ${one} each year, ${start} to ${end}`}
+          aria-label={`Share of orchid hybrid ${counted} by ${one} each year, ${start} to ${end}`}
         />
         <div ref={tooltipRef} className={style.tooltip} role='tooltip'>
           <div className={style.tooltipTitle}>
@@ -1309,7 +1309,7 @@ export default function DominanceChart({
           <dl>
             <dt>Year</dt>
             <dd data-k='year' />
-            <dt>Registrations</dt>
+            <dt className='capitalize'>{counted}</dt>
             <dd data-k='count' />
             <dt>Share of year</dt>
             <dd>

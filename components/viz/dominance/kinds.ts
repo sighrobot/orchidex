@@ -7,7 +7,7 @@ export type KindConfig = {
   palette: string[];
   one: string;
   many: string;
-  // Genus names are italicized, as scientific names are; registrants aren't.
+  // Genus names are italicized, as scientific names are; people's aren't.
   italic: boolean;
   // How the guide's first step describes the bars.
   bars: string;
@@ -16,7 +16,31 @@ export type KindConfig = {
   // The group the guide's last step zooms in on, by name. Without one, or
   // if it's missing from the data, a big group from the latest year.
   focus?: string;
+  // What a group's count is a count of, in the tooltip, legend and guide.
+  counted: string;
 };
+
+// Registrant and originator charts share colors.
+const PEOPLE_PALETTE = [
+  // The original registrant chart's colors, in its order (gray appears twice
+  // there too).
+  '#8a3ffc',
+  '#33b1ff',
+  '#007d79',
+  '#ff7eb6',
+  '#fa4d56',
+  '#6fdc8c',
+  '#4589ff',
+  '#d12771',
+  '#ffd700',
+  '#08bdba',
+  '#bae6ff',
+  '#ba4e00',
+  '#d4bbff',
+  '#800080',
+  '#808080',
+  '#808080',
+];
 
 export const KINDS: Record<DominanceKind, KindConfig> = {
   genus: {
@@ -47,33 +71,25 @@ export const KINDS: Record<DominanceKind, KindConfig> = {
     italic: true,
     bars: 'a bar per genus by its share of the year',
     gone: 'all but vanished',
+    counted: 'registrations',
   },
   registrant: {
-    // The original chart's colors, in its order (gray appears twice there
-    // too).
-    palette: [
-      '#8a3ffc',
-      '#33b1ff',
-      '#007d79',
-      '#ff7eb6',
-      '#fa4d56',
-      '#6fdc8c',
-      '#4589ff',
-      '#d12771',
-      '#ffd700',
-      '#08bdba',
-      '#bae6ff',
-      '#ba4e00',
-      '#d4bbff',
-      '#800080',
-      '#808080',
-      '#808080',
-    ],
+    palette: PEOPLE_PALETTE,
     one: 'registrant',
     many: 'registrants',
     italic: false,
     bars: 'a bar per registrant, the person or organization who registered them, by their share of the year',
     gone: 'had all but stopped registering',
+    counted: 'registrations',
     focus: 'Taida',
+  },
+  originator: {
+    palette: PEOPLE_PALETTE,
+    one: 'originator',
+    many: 'originators',
+    italic: false,
+    bars: 'a bar per originator, the person or organization who made the cross, by their share of the year',
+    gone: 'had all but stopped originating',
+    counted: 'originations',
   },
 };
