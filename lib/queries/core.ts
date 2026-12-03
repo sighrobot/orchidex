@@ -25,6 +25,7 @@ export const GREX_COLUMNS = `
   sp.id AS seed_parent_id,
   pp.id AS pollen_parent_id,
   n.ipni_id,
+  n.descendant_depth,
   CASE WHEN n.source = 'rhs' THEN n.id ELSE (
     SELECT min(k.source_id) FROM core.names k WHERE k.node_id = n.id AND k.source = 'rhs'
   ) END AS rhs_id`;

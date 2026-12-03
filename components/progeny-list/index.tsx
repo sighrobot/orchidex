@@ -14,7 +14,6 @@ import {
 import {
   GrexWithGen,
   useProgenyAll,
-  useProgenyDepth,
 } from 'lib/hooks/useProgeny';
 import { Grex } from 'lib/types';
 
@@ -51,7 +50,7 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
   }>({ key: 'epithet', direction: 'asc' });
   const [gens, setGens] = React.useState<Set<number>>(new Set([1]));
 
-  const { data: deepest } = useProgenyDepth(grex);
+  const deepest = grex.descendant_depth ?? 1;
   const { items, total, isLoading, isLoadingMore, loadMore } = useProgenyAll(grex, {
     gens: Array.from(gens),
     sortBy: sort.key,

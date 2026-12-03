@@ -15,8 +15,7 @@ export type GrexWithGen = Grex & {
 
 type ProgenyPage = { results: GrexWithGen[]; total: number };
 
-// The descendants in any of `gens` (children are 1), up to the deepest of
-// them, sorted on the server and loaded a page at a time.
+// The descendants in any of `gens` (children are 1), sorted on the server and loaded a page at a time.
 export const useProgenyAll = (
   grex: Grex,
   {
@@ -26,8 +25,7 @@ export const useProgenyAll = (
   }: { gens: number[]; sortBy: string; direction: string }
 ) => {
   const sorted = [...gens].sort((a, b) => a - b);
-  const level = sorted[sorted.length - 1] ?? 1;
-  const base = `/api/progeny/${grex.id}/by-progeny/${level}?gens=${sorted.join(',')}&sortBy=${sortBy}&direction=${direction}`;
+  const base = `/api/progeny/${grex.id}?gens=${sorted.join(',')}&sortBy=${sortBy}&direction=${direction}`;
 
   const { data, size, setSize } = useSWRInfinite<ProgenyPage>(
     (pageIndex, previous: ProgenyPage | null) => {
@@ -51,14 +49,4 @@ export const useProgenyAll = (
     total,
     loadMore: () => setSize(size + 1),
   };
-};
-
-export const useProgenyDepth = (grex: Grex) => {
-  let url = `/api/progeny/${grex.id}/depth`;
-
-  const { data } = useSWR<[{ deepest_generation: number }]>(url, fetcher);
-
-  const deepest = data?.[0]?.deepest_generation;
-
-  return { isLoading: !data, data: deepest ? deepest - 1 : 1 };
 };

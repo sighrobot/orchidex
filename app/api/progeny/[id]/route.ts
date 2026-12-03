@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GREX_COLUMNS, GREX_JOINS } from 'lib/queries/core';
 import { query } from 'lib/storage/pg';
 
-type Params = Promise<{ id: string; level: string }>;
+type Params = Promise<{ id: string }>;
 
 const PAGE_SIZE = 100;
 const MAX_PAGE_SIZE = 1000;
@@ -19,10 +19,9 @@ const SORT_COLUMNS: Record<string, string> = {
   first_order_progeny_count: 'n.child_count',
 };
 
-// GET /api/progeny/:id/by-progeny/:level?gens=1,3&sortBy=…&direction=…&offset=…
-// The descendants up to `level` generations down that are in any of `gens`
-// (children are 1; all of them if left out), a page at a time, as
-// { results, total }.
+// GET /api/progeny/:id?gens=1,3&sortBy=…&direction=…&offset=…
+// The descendants in any of `gens` (children are 1; every generation if left
+// out), a page at a time, as { results, total }.
 export async function GET(req: NextRequest, { params }: { params: Params }) {
   const { searchParams } = req.nextUrl;
   const sortBy = searchParams.get('sortBy');
@@ -35,12 +34,10 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
   const limit = clampInt(searchParams.get('limit'), 1, MAX_PAGE_SIZE, PAGE_SIZE);
   const offset = clampInt(searchParams.get('offset'), 0, Number.MAX_SAFE_INTEGER, 0);
 
-  const { id, level: l } = await params;
-  const level = parseInt(l, 10);
-
-  if (Number.isNaN(level) || level < 0) {
-    return NextResponse.json({ results: [], total: 0 }, { status: 200 });
-  }
+  const { id } = await params;
+  // core.progeny() walks only as deep as the deepest generation asked for,
+  // or the orchid's whole depth.
+  const level = gens.length ? Math.max(...gens) : null;
 
   const sortColumn = SORT_COLUMNS[sortBy ?? ''] ?? SORT_COLUMNS.epithet;
   const sortDirection = direction === 'desc' ? 'DESC' : 'ASC';
@@ -55,7 +52,7 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
          row_number() OVER (
            ORDER BY ${sortColumn} ${sortDirection} NULLS LAST, n.id COLLATE "C"
          ) AS ord
-       FROM core.progeny($1, $2) p
+       FROM core.progeny($1, coalesce($2::int, (SELECT r.descendant_depth FROM core.node r WHERE r.id = $1))) p
        JOIN core.node n ON n.id = p.id
        WHERE cardinality($3::int[]) = 0 OR p.generations && $3::int[]
        ORDER BY ord
