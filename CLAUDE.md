@@ -1,6 +1,6 @@
 # Orchidex
 
-Orchidex is a web app for exploring orchid species and hybrids. Users can visualize complex ancestries, search hybrid registrations, and learn about the people and organizations who grow and discover orchids. Data comes from the Royal Horticultural Society (RHS) orchid registry.
+Orchidex is a web app for exploring orchid species and hybrids. Users can visualize complex ancestries, search hybrid registrations, and learn about the people and organizations who grow and discover orchids. Data comes from the Royal Horticultural Society (RHS) orchid registry and Kew's World Checklist of Vascular Plants (WCVP), combined by meristem.
 
 ## Tech Stack
 
@@ -70,12 +70,15 @@ lib/
 
 ## Database
 
-Primary table: `rhs` (Royal Horticultural Society registry)
-- Key fields: `id`, `genus`, `epithet`, `registrant_name`, `originator_name`, `date_of_registration`
-- Parent references: `seed_parent_genus/epithet/id`, `pollen_parent_genus/epithet/id`
-- Normalized fields: `*_normalized` variants for accent-insensitive search
-- `hypothetical` boolean flag
-- Ancestry/progeny queries use recursive CTEs
+The app reads meristem's `core` schema (see meristem's `docs/core-layer.md`), never `public.*` or `raw.*`:
+- `core.node`: one row per orchid. WCVP taxa have ids like `K36003`, RHS registrations numeric ids like `902754`. WCVP decides species, RHS decides hybrids.
+- `core.edge`: resolved parent links (`child_id`, `parent_id`, `role` seed/pollen).
+- `core.names`: every name either source uses, with the node it means. Old RHS species ids resolve through it, and grex pages redirect them to the K node.
+- `core.search(q)`, `core.progeny(id, generations)`, `core.ancestry(id)`.
+
+`lib/queries/core.ts` maps a node to the `Grex` type (`GREX_COLUMNS`, `GREX_JOINS`) and defines a registration (`IS_REGISTRATION`), which every registration count and chart uses.
+
+Search must be a one-off query with the text as a parameter (which `pg` does by default), so the planner can see it, and runs with `SET LOCAL work_mem = '8MB'` (`queryWithSettings`).
 
 Connection uses `SB_PG_POOL_URL` env variable via `lib/storage/pool.ts`.
 
