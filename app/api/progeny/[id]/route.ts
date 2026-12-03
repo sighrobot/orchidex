@@ -39,7 +39,12 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
   // or the orchid's whole depth.
   const level = gens.length ? Math.max(...gens) : null;
 
-  const sortColumn = SORT_COLUMNS[sortBy ?? ''] ?? SORT_COLUMNS.epithet;
+  // Only the keys listed: a plain lookup would also find inherited names
+  // like "constructor".
+  const sortColumn =
+    sortBy && Object.hasOwn(SORT_COLUMNS, sortBy)
+      ? SORT_COLUMNS[sortBy]
+      : SORT_COLUMNS.epithet;
   const sortDirection = direction === 'desc' ? 'DESC' : 'ASC';
 
   // The page is picked first, so the parent lookups in GREX_JOINS run only
