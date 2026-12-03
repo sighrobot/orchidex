@@ -9,19 +9,26 @@ export type GrexWithGen = Grex & {
   first_order_progeny_count?: number;
 };
 
+// The descendants in any of `gens` (children are 1), up to the deepest of
+// them. `total` counts them all; `data` holds at most the API's first 10,000.
 export const useProgenyAll = (
   grex: Grex,
   {
-    level,
+    gens,
     sortBy,
     direction,
-  }: { level?: number; sortBy: string; direction: string }
+  }: { gens: number[]; sortBy: string; direction: string }
 ) => {
-  let url = `/api/progeny/${grex.id}/by-progeny/${level}?sortBy=${sortBy}&direction=${direction}`;
+  const sorted = [...gens].sort((a, b) => a - b);
+  const level = sorted[sorted.length - 1] ?? 1;
+  const url = `/api/progeny/${grex.id}/by-progeny/${level}?gens=${sorted.join(',')}&sortBy=${sortBy}&direction=${direction}`;
 
-  const { data } = useSWR<GrexWithGen[]>(url, fetcher);
+  const { data } = useSWR<{ results: GrexWithGen[]; total: number }>(
+    url,
+    fetcher
+  );
 
-  return { isLoading: !data, data };
+  return { isLoading: !data, data: data?.results, total: data?.total ?? 0 };
 };
 
 export const useProgenyDepth = (grex: Grex) => {

@@ -22,8 +22,6 @@ import { Grex } from 'lib/types';
 import style from './style.module.scss';
 
 const PAGE_SIZE = 100;
-// The progeny API returns at most this many (LIMIT 10000).
-const MAX_RESULTS = 10000;
 
 type SortField =
   | 'epithet'
@@ -58,8 +56,8 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
   const [numShown, setNumShown] = React.useState(PAGE_SIZE);
 
   const { data: deepest } = useProgenyDepth(grex);
-  const { data: rawData, isLoading } = useProgenyAll(grex, {
-    level: Math.max(...Array.from(gens)),
+  const { data: rawData, total, isLoading } = useProgenyAll(grex, {
+    gens: Array.from(gens),
     sortBy: sort.key,
     direction: sort.direction,
   });
@@ -171,11 +169,9 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
         <p className={style.count}>
           {isLoading
             ? 'Loading progeny…'
-            : `${
-                rows.length >= MAX_RESULTS
-                  ? `${MAX_RESULTS.toLocaleString()}+`
-                  : rows.length.toLocaleString()
-              } ${rows.length === 1 ? 'descendant' : 'descendants'}`}
+            : `${total.toLocaleString()} ${
+                total === 1 ? 'descendant' : 'descendants'
+              }`}
         </p>
 
         {genOptions.length > 1 && (
@@ -271,9 +267,9 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
         </div>
       )}
 
-      {rows.length >= MAX_RESULTS && (
+      {total > rows.length && (
         <p className={style.cap}>
-          Only the first {MAX_RESULTS.toLocaleString()} descendants are listed.
+          Only the first {rows.length.toLocaleString()} descendants are listed.
           Pick fewer generations to narrow it down.
         </p>
       )}
