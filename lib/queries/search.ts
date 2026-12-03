@@ -72,7 +72,7 @@ function parentCondition(p: SearchParams, add: AddParam) {
 // SQL versions of the badge rules in components/pills/pills.tsx. One
 // difference: natural hybrids also count as primary here, since every natural
 // hybrid is a cross of two species.
-function typeCondition(type: SearchType | SearchOrigin | 'natural') {
+export function typeCondition(type: SearchType | SearchOrigin | 'natural') {
   const first = (col: string) => `left(n.${col}, 1)`;
   const startsLower = (col: string) => `${first(col)} = lower(${first(col)})`;
   const present = (col: string) => `coalesce(n.${col}, '') <> ''`;

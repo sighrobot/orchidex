@@ -1,6 +1,8 @@
 import React from 'react';
-import { Grex } from 'lib/types';
-import { fetchRegistrant, RegistrantPageParams } from './layout';
+
+import { queryRegistrantPage } from 'lib/queries/registrant';
+
+import { fetchRegistrantSummary, RegistrantPageParams } from './layout';
 import RegistrantView from './view';
 
 export default async function RegistrantPage({
@@ -10,11 +12,19 @@ export default async function RegistrantPage({
 }) {
   const { r } = await params;
   const name = decodeURIComponent(r);
-  const rawData = (await fetchRegistrant(name)) as Grex[];
+
+  // The first page of each tab renders on the server; the rest load as asked.
+  const [summary, registrations, originations] = await Promise.all([
+    fetchRegistrantSummary(name),
+    queryRegistrantPage(name, 'registrant'),
+    queryRegistrantPage(name, 'originator'),
+  ]);
 
   return (
-    <>
-      <RegistrantView name={name} rawData={rawData} />
-    </>
+    <RegistrantView
+      name={name}
+      summary={summary}
+      firstPages={{ registrant: registrations, originator: originations }}
+    />
   );
 }

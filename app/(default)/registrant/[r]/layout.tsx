@@ -2,63 +2,44 @@ import { cache } from 'react';
 import { Metadata } from 'next';
 import React from 'react';
 
-import { Grex } from 'lib/types';
 import { APP_TITLE } from 'lib/constants';
-import { queryRegistrant } from 'lib/queries/registrant';
-
-import { createRegistrantStatMap, StatMap } from './utils';
+import {
+  queryRegistrantSummary,
+  RegistrantSummary,
+} from 'lib/queries/registrant';
 
 export type RegistrantPageParams = Promise<{ r: string }>;
 
-const buildDescription = (
-  name: string,
-  statMap: StatMap,
-  registrantGrexes: Grex[]
-) => {
+const buildDescription = (name: string, s: RegistrantSummary) => {
   const tokens: string[] = [];
 
-  if (statMap.primary > 0) {
-    tokens.push(`${statMap.primary.toLocaleString()} primary`);
-  }
-  if (statMap.intergeneric > 0) {
-    tokens.push(`${statMap.intergeneric.toLocaleString()} intergeneric`);
+  if (s.primary > 0) {
+    tokens.push(`${s.primary.toLocaleString()} primary`);
   }
 
-  const thisYear = new Date().getFullYear();
-  const endYear = parseInt(
-    registrantGrexes[0]?.date_of_registration.slice(0, 4),
-    10
-  );
-
-  const didEndThisYear = endYear === thisYear;
-
-  let timeString = '';
-
-  if (didEndThisYear) {
-    timeString = `Since ${statMap.firstYear},`;
-  } else {
-    timeString = `From ${
-      statMap.firstYear
-    } to ${registrantGrexes[0]?.date_of_registration.slice(0, 4)},`;
+  if (s.intergeneric > 0) {
+    tokens.push(`${s.intergeneric.toLocaleString()} intergeneric`);
   }
+
+  const didEndThisYear = s.last_year === new Date().getFullYear();
+  const timeString = didEndThisYear
+    ? `Since ${s.first_year},`
+    : `From ${s.first_year} to ${s.last_year},`;
 
   let desc = `${timeString} ${name}${
     didEndThisYear ? ' has ' : ' '
-  }registered or originated ${registrantGrexes.length.toLocaleString()} orchid ${
-    registrantGrexes.length === 1 ? 'hybrid' : 'hybrids'
-  } in ${statMap.numGenera} genera`;
+  }registered or originated ${s.total.toLocaleString()} orchid ${
+    s.total === 1 ? 'hybrid' : 'hybrids'
+  } in ${s.num_genera} genera`;
 
   if (tokens.length > 0) {
-    const tokenString = tokens.join(' and ');
-    desc += `, including ${tokenString}`;
+    desc += `, including ${tokens.join(' and ')}`;
   }
 
   return `${desc}.`;
 };
 
-export const fetchRegistrant = cache(async (name: string): Promise<object[]> => {
-  return queryRegistrant(name);
-});
+export const fetchRegistrantSummary = cache(queryRegistrantSummary);
 
 export async function generateMetadata({
   params,
@@ -66,14 +47,12 @@ export async function generateMetadata({
   params: RegistrantPageParams;
 }): Promise<Metadata> {
   const { r } = await params;
-  const registrantName = decodeURIComponent(r);
-  const registrantGrexes = (await fetchRegistrant(registrantName)) as Grex[];
-
-  const statMap = createRegistrantStatMap(registrantName, registrantGrexes);
+  const name = decodeURIComponent(r);
+  const summary = await fetchRegistrantSummary(name);
 
   return {
-    title: `${registrantName} - ${APP_TITLE}`,
-    description: buildDescription(registrantName, statMap, registrantGrexes),
+    title: `${name} - ${APP_TITLE}`,
+    description: buildDescription(name, summary),
   };
 }
 
