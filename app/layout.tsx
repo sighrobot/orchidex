@@ -5,6 +5,7 @@ import { Analytics } from '@vercel/analytics/react';
 import cn from 'classnames';
 
 import Footer from 'components/footer';
+import ThemeSync from 'components/theme-sync';
 import { APP_DESCRIPTION, APP_TITLE, APP_URL } from 'lib/constants';
 import { THEME_INIT_SCRIPT } from 'lib/theme';
 import { ibmPlexSans } from 'lib/utils';
@@ -37,6 +38,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className={cn(style.body, ibmPlexSans.className)}>
+        <ThemeSync />
         {process.env.NODE_ENV === 'production' && (
           <>
             <Script

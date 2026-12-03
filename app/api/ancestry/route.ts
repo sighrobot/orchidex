@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+
+import { GREX_COLUMNS, GREX_JOINS } from 'lib/queries/core';
 import { query } from 'lib/storage/pg';
 
+// Every ancestor of an orchid with its share of the orchid's ancestry: the sum
+// over each path to it of 1/2^generations (core.ancestry()). The orchid itself
+// comes too, with a share of 1, so a species' ancestry is itself. Placeholder
+// parents (genus 'na') are left out.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.nextUrl);
   const id = searchParams.get('id');
@@ -9,38 +15,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json([], { status: 200 });
   }
 
-  const q = `WITH RECURSIVE ancestry AS (
-    SELECT
-      *,
-      0 AS depth,
-      1::decimal AS s
-    FROM
-      rhs
-    WHERE
-      id = $1
-    UNION ALL
-    SELECT
-      rhs.*,
-      ancestry.depth + 1 AS depth,
-      (ancestry.s - (1 / POW(2, ancestry.depth + 1)))::decimal AS s
-    FROM
-      rhs
-    JOIN ancestry ON (
-      (
-        rhs.id = ancestry.seed_parent_id
-      )
-      OR (
-        rhs.id = ancestry.pollen_parent_id
-      )
-    )
-  )
-  SELECT DISTINCT ON (id)
-    *,
-    SUM(s) OVER (PARTITION BY id) AS score
-  FROM
-    ancestry WHERE genus != lower(genus)`;
-
-  const json = await query(q, [id]);
+  const json = await query(
+    `SELECT ${GREX_COLUMNS}, a.score
+     FROM (
+       SELECT a.id, a.contribution AS score FROM core.ancestry($1) a
+       UNION ALL
+       SELECT $1, 1
+     ) a
+     JOIN core.node n ON n.id = a.id ${GREX_JOINS}
+     WHERE n.genus <> lower(n.genus)`,
+    [id],
+  );
 
   return NextResponse.json(json, { status: 200 });
 }

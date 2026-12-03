@@ -1,5 +1,6 @@
 import { GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
 import { queryOrThrow } from 'lib/storage/pg';
+import { IS_REGISTRATION } from 'lib/queries/core';
 
 // What a dominance chart splits each year's registrations by.
 export type DominanceKind = 'genus' | 'registrant' | 'originator';
@@ -29,9 +30,9 @@ const FIRST_YEAR = 1857;
 
 // The column each kind groups by. Fixed here, never taken from input.
 const COLUMN: Record<DominanceKind, string> = {
-  genus: 'genus',
-  registrant: 'registrant_name',
-  originator: 'originator_name',
+  genus: 'n.genus',
+  registrant: 'n.registrant_name',
+  originator: 'n.originator_name',
 };
 
 // Rows each kind leaves out, beyond those every kind does. "O/U" is the
@@ -40,18 +41,17 @@ const COLUMN: Record<DominanceKind, string> = {
 // genus. Natural hybrids carry a note in place of an originator.
 const EXCLUDE: Record<DominanceKind, string> = {
   genus: '',
-  registrant: `AND registrant_name != 'O/U'`,
-  originator: `AND originator_name != 'O/U'
-    AND originator_name NOT LIKE 'This is a natural hybrid%'`,
+  registrant: `AND n.registrant_name != 'O/U'`,
+  originator: `AND n.originator_name != 'O/U'
+    AND n.originator_name NOT LIKE 'This is a natural hybrid%'`,
 };
 
 const sql = (kind: DominanceKind) => `
-  SELECT ${COLUMN[kind]} g, SUBSTRING(date_of_registration, 1, 4) y, COUNT(*)::int c
-  FROM rhs
-  WHERE genus != 'na'
-    AND epithet != ''
-    AND registrant_name != ''
-    AND date_of_registration ~ '^[0-9]{4}'
+  SELECT ${COLUMN[kind]} g, to_char(n.registered_on, 'YYYY') y, count(*)::int c
+  FROM core.node n
+  WHERE ${IS_REGISTRATION}
+    AND n.genus <> 'na'
+    AND coalesce(n.registrant_name, '') <> ''
     ${EXCLUDE[kind]}
   GROUP BY g, y
 `;

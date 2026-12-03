@@ -1,0 +1,15 @@
+.text {
+  margin: 10px 0 20px;
+  max-width: 600px;
+}
+
+.actions {
+  align-items: center;
+  display: flex;
+  gap: 20px;
+  margin-bottom: 40px;
+
+  a {
+    text-decoration: underline;
+  }
+}

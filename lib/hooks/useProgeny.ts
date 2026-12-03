@@ -1,18 +1,11 @@
 import { Grex } from 'lib/types';
+import React from 'react';
 import useSWR from 'swr';
+import useSWRInfinite from 'swr/infinite';
+
+const PAGE_SIZE = 100;
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
-
-export const useProgeny = (grex: Grex) => {
-  let url = '/api/progeny';
-
-  url += `?genus=${encodeURIComponent(grex.genus)}`;
-  url += `&epithet=${encodeURIComponent(grex.epithet)}`;
-
-  const { data } = useSWR(url, fetcher);
-
-  return { isLoading: !data, data };
-};
 
 export type GrexWithGen = Grex & {
   generations: number[];
@@ -20,27 +13,40 @@ export type GrexWithGen = Grex & {
   first_order_progeny_count?: number;
 };
 
+type ProgenyPage = { results: GrexWithGen[]; total: number };
+
+// The descendants in any of `gens` (children are 1), sorted on the server and loaded a page at a time.
 export const useProgenyAll = (
   grex: Grex,
   {
-    level,
+    gens,
     sortBy,
     direction,
-  }: { level?: number; sortBy: string; direction: string }
+  }: { gens: number[]; sortBy: string; direction: string }
 ) => {
-  let url = `/api/progeny/${grex.id}/by-progeny/${level}?sortBy=${sortBy}&direction=${direction}`;
+  const sorted = [...gens].sort((a, b) => a - b);
+  const base = `/api/progeny/${grex.id}?gens=${sorted.join(',')}&sortBy=${sortBy}&direction=${direction}`;
 
-  const { data } = useSWR<GrexWithGen[]>(url, fetcher);
+  const { data, size, setSize } = useSWRInfinite<ProgenyPage>(
+    (pageIndex, previous: ProgenyPage | null) => {
+      if (previous && pageIndex * PAGE_SIZE >= previous.total) return null;
+      return `${base}&limit=${PAGE_SIZE}&offset=${pageIndex * PAGE_SIZE}`;
+    },
+    fetcher,
+    { revalidateFirstPage: false, revalidateOnFocus: false }
+  );
 
-  return { isLoading: !data, data };
-};
+  const items = React.useMemo(
+    () => data?.flatMap((page) => page.results) ?? [],
+    [data]
+  );
+  const total = data?.[0]?.total ?? 0;
 
-export const useProgenyDepth = (grex: Grex) => {
-  let url = `/api/progeny/${grex.id}/depth`;
-
-  const { data } = useSWR<[{ deepest_generation: number }]>(url, fetcher);
-
-  const deepest = data?.[0]?.deepest_generation;
-
-  return { isLoading: !data, data: deepest ? deepest - 1 : 1 };
+  return {
+    isLoading: !data,
+    isLoadingMore: !!data && size > data.length,
+    items,
+    total,
+    loadMore: () => setSize(size + 1),
+  };
 };
