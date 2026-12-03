@@ -1,4 +1,4 @@
-import { query, queryOrThrow } from 'lib/storage/pg';
+import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 
 import { GREX_COLUMNS, GREX_JOINS } from './core';
@@ -73,7 +73,7 @@ export const queryRegistrantPage = async (
 ): Promise<RegistrantPage> => {
   if (!name) return { results: [], total: 0 };
 
-  const rows = (await query(
+  const rows = (await queryOrThrow(
     `WITH page AS (
        SELECT n.id, count(*) OVER () AS total_count,
          row_number() OVER (ORDER BY n.registered_on DESC NULLS LAST, n.id COLLATE "C" DESC) AS ord
