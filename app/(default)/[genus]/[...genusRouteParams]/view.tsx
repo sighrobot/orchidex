@@ -72,7 +72,7 @@ export default function GrexView({
   React.useEffect(() => {
     if (!grex.hypothetical && shouldRedirect) {
       const split = pathname?.split('/') ?? [''];
-      if (split.length === 3 || isNaN(parseInt(split[split.length - 1], 10))) {
+      if (split.length === 3 || split[split.length - 1] !== grex.id) {
         router.replace(
           `/${kebabCase(name.long.genus)}/${kebabCase(name.long.epithet)}/${
             grex.id
