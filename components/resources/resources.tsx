@@ -20,8 +20,8 @@ export const Resources = ({
   blueNantaSpeciesId,
 }: ResourcesProps) => {
   const hasIpni = Boolean(grex.ipni_id);
-  const hasRhs = grex.ipni_id !== grex.id;
-  const idNumber = parseInt(grex.id, 10);
+  const hasRhs = Boolean(grex.rhs_id);
+  const idNumber = parseInt(grex.rhs_id ?? '', 10);
   const orchidRootsIdNumber = ORCHID_ROOTS_BASE_ID + idNumber;
 
   type ResourceLink = {
@@ -32,7 +32,7 @@ export const Resources = ({
   const links = [
     hasRhs && {
       label: 'RHS',
-      href: `https://apps.rhs.org.uk/horticulturaldatabase/orchidregister/orchiddetails.asp?ID=${grex.id}`,
+      href: `https://apps.rhs.org.uk/horticulturaldatabase/orchidregister/orchiddetails.asp?ID=${grex.rhs_id}`,
       event: 'Click RHS',
     },
     hasIpni && {

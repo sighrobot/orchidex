@@ -19,6 +19,9 @@ export type Grex = {
   seed_parent_id?: string;
   pollen_parent_id?: string;
   ipni_id?: string;
+  // The RHS registration's id: the node's own for an RHS node, the linked
+  // record's for a WCVP species RHS also lists, else null.
+  rhs_id?: string | null;
   hypothetical?: boolean;
 };
 

@@ -1,7 +1,8 @@
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 
 import { description, formatName } from 'lib/string';
+import { makeHrefGrex } from 'components/link/grex';
 import { APP_TITLE } from 'lib/constants';
 import { GrexPageParams, maybeGetGrex } from './page';
 
@@ -19,6 +20,12 @@ export async function generateMetadata({
 
   if (!grex) {
     notFound();
+  }
+
+  // Also in the page. Here it runs before the response starts for crawlers,
+  // whose metadata Next resolves first, so they get a real 308.
+  if (id && grex.id !== id) {
+    permanentRedirect(makeHrefGrex(grex));
   }
 
   return {
