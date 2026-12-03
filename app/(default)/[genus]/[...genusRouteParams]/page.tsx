@@ -1,4 +1,4 @@
-import { permanentRedirect } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import React, { cache } from 'react';
 
 import { makeHrefGrex } from 'components/link/grex';
@@ -36,7 +36,9 @@ export default async function GrexPage({ params }: { params: GrexPageParams }) {
     permanentRedirect(makeHrefGrex(grex));
   }
 
-  if (grex) {
-    return <GrexView grex={grex} />;
+  if (!grex) {
+    notFound();
   }
+
+  return <GrexView grex={grex} />;
 }
