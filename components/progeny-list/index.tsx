@@ -3,7 +3,6 @@
 import { track } from '@vercel/analytics';
 import cn from 'classnames';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
-import { orderBy } from 'lodash';
 import React from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -20,8 +19,6 @@ import {
 import { Grex } from 'lib/types';
 
 import style from './style.module.scss';
-
-const PAGE_SIZE = 100;
 
 type SortField =
   | 'epithet'
@@ -53,42 +50,19 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
     direction: SortDirection;
   }>({ key: 'epithet', direction: 'asc' });
   const [gens, setGens] = React.useState<Set<number>>(new Set([1]));
-  const [numShown, setNumShown] = React.useState(PAGE_SIZE);
 
   const { data: deepest } = useProgenyDepth(grex);
-  const { data: rawData, total, isLoading } = useProgenyAll(grex, {
+  const { items, total, isLoading, isLoadingMore, loadMore } = useProgenyAll(grex, {
     gens: Array.from(gens),
     sortBy: sort.key,
     direction: sort.direction,
   });
-
-  React.useEffect(() => setNumShown(PAGE_SIZE), [gens, sort]);
 
   const genOptions = React.useMemo(
     () => Array.from({ length: deepest }, (_, i) => i + 1),
     [deepest]
   );
   const allGens = genOptions.every((g) => gens.has(g));
-
-  const rows = React.useMemo(() => {
-    const inGens = (rawData ?? []).filter((g) =>
-      displayGens(g).some((gen) => gens.has(gen))
-    );
-
-    // The API can't sort by "the parent that isn't this grex".
-    if (sort.key === 'parent_name') {
-      return orderBy(
-        inGens,
-        (d) =>
-          d.seed_parent_epithet === grex.epithet
-            ? d.pollen_parent_epithet
-            : d.seed_parent_epithet,
-        sort.direction
-      );
-    }
-
-    return inGens;
-  }, [rawData, gens, sort, grex]);
 
   const handleSort = (key: string) => {
     const field = key as SortField;
@@ -161,7 +135,7 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
     },
   ];
 
-  const numLeft = rows.length - numShown;
+  const numLeft = total - items.length;
 
   return (
     <div className={style.progenyList}>
@@ -240,7 +214,7 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
       <GrexTable<GrexWithGen>
         columns={columns}
         contextGrex={grex}
-        grexes={rows.slice(0, numShown)}
+        grexes={items}
         isLoading={isLoading}
         onSort={handleSort}
         renderEmpty={() => (
@@ -259,19 +233,15 @@ export default function ProgenyList({ grex }: { grex: Grex }) {
         <div className={style.more}>
           <Button
             className='cursor-pointer'
-            onClick={() => setNumShown((n) => n + PAGE_SIZE)}
+            disabled={isLoadingMore}
+            onClick={loadMore}
             variant='outline'
           >
-            Show more ({numLeft.toLocaleString()} left)
+            {isLoadingMore
+              ? 'Loading…'
+              : `Show more (${numLeft.toLocaleString()} left)`}
           </Button>
         </div>
-      )}
-
-      {total > rows.length && (
-        <p className={style.cap}>
-          Only the first {rows.length.toLocaleString()} descendants are listed.
-          Pick fewer generations to narrow it down.
-        </p>
       )}
     </div>
   );
