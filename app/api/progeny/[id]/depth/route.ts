@@ -4,36 +4,14 @@ import { query } from 'lib/storage/pg';
 
 type Params = Promise<{ id: string }>;
 
+// How many generations of descendants an orchid has, counting itself as the
+// first: core.node.descendant_depth + 1. Null when its pedigree has a cycle.
 export async function GET(req: NextRequest, { params }: { params: Params }) {
   const { id } = await params;
 
-  const json = await query(`
-        WITH RECURSIVE progeny_depth AS (
-    SELECT 
-        id,
-        1 AS generation -- Start with the first generation
-    FROM 
-        rhs
-    WHERE 
-        id = $1
-
-    UNION ALL
-
-    SELECT 
-        o.id,
-        pt.generation + 1 -- Increment the generation value
-    FROM 
-        rhs o
-    INNER JOIN 
-        progeny_depth pt ON (o.seed_parent_id = pt.id OR o.pollen_parent_id = pt.id)
-)
-
-SELECT 
-    MAX(generation) AS deepest_generation
-FROM 
-    progeny_depth;
-      `,
-    [id]
+  const json = await query(
+    `SELECT descendant_depth + 1 AS deepest_generation FROM core.node WHERE id = $1`,
+    [id],
   );
 
   return NextResponse.json(json, { status: 200 });

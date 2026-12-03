@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ID_FIELDS, SEARCH_FIELDS } from 'lib/constants';
+import { GREX_COLUMNS, GREX_JOINS } from 'lib/queries/core';
 import { query } from 'lib/storage/pg';
 
 type Params = Promise<{ id: string; level: string }>;
@@ -26,77 +26,20 @@ export async function GET(req: NextRequest, { params }: { params: Params }) {
     return NextResponse.json([], { status: 200 });
   }
 
-  const level = rawLevel + 1;
   const sortColumn = SORT_COLUMNS[sortBy ?? ''] ?? SORT_COLUMNS.epithet;
   const sortDirection = direction === 'desc' ? 'DESC' : 'ASC';
 
-  const json = await query(`
-    WITH RECURSIVE progeny_tree AS (
-        SELECT 
-            ${ID_FIELDS.join(', ')},
-            1 AS generation -- Start with the first generation
-        FROM 
-            rhs
-        WHERE 
-            id = $1
-
-        UNION ALL
-
-        SELECT 
-            ${ID_FIELDS.map((f) => `o.${f}`).join(', ')},
-            pt.generation + 1 -- Increment the generation value
-        FROM 
-            rhs o
-        INNER JOIN 
-            progeny_tree pt ON (o.seed_parent_id = pt.id OR o.pollen_parent_id = pt.id)
-        WHERE
-            pt.generation < $2
-    )
-            
-    , progeny_with_count AS (
-        SELECT 
-            ${ID_FIELDS.map((f) => `pt.${f}`).join(', ')},
-            pt.generation,
-            COUNT(DISTINCT(child.id))::int AS first_order_progeny_count
-        FROM 
-            progeny_tree pt
-        LEFT JOIN (
-            SELECT id, seed_parent_id AS parent_id FROM rhs
-            UNION ALL
-            SELECT id, pollen_parent_id AS parent_id FROM rhs
-        ) child ON child.parent_id = pt.id
-        GROUP BY 
-            ${ID_FIELDS.map((f) => `pt.${f}`).join(', ')},
-            pt.generation
-    )
-
-    -- Combine generations and remove duplicates
-    , combined_generations AS (
-        SELECT
-            ${ID_FIELDS.join(', ')},
-            array_agg(DISTINCT generation) AS combined_generations,
-            MAX(first_order_progeny_count) AS first_order_progeny_count
-        FROM progeny_with_count
-        GROUP BY 
-            ${ID_FIELDS.join(', ')}
-            
-    )
-
-    SELECT 
-        ${ID_FIELDS.map((f) => `combined_generations.${f}`).join(', ')},
-        combined_generations.combined_generations AS generations,
-        combined_generations.first_order_progeny_count,
-        ${SEARCH_FIELDS.map((f) => `rhs.${f}`).join(', ')}
-    FROM 
-        rhs, combined_generations
-    WHERE
-        rhs.id = combined_generations.id AND rhs.id != $1
-    ORDER BY
-        ${sortColumn} ${sortDirection}
-    LIMIT
-        10000
-  `,
-    [id, level]
+  // core.progeny() counts generations from the orchid's children (1); this
+  // endpoint has always counted the orchid itself as generation 1.
+  const json = await query(
+    `SELECT ${GREX_COLUMNS},
+       (SELECT array_agg(g + 1 ORDER BY g) FROM unnest(p.generations) g) AS generations,
+       n.child_count AS first_order_progeny_count
+     FROM core.progeny($1, $2) p
+     JOIN core.node n ON n.id = p.id ${GREX_JOINS}
+     ORDER BY ${sortColumn} ${sortDirection}, n.id
+     LIMIT 10000`,
+    [id, rawLevel],
   );
 
   return NextResponse.json(json, { status: 200 });
