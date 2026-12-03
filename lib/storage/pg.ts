@@ -33,3 +33,29 @@ export const queryOrThrow = async (expr: string, values?: unknown[]) => {
     client.release();
   }
 };
+
+// Like `queryOrThrow`, in one transaction that first applies `settings`
+// with SET LOCAL, so they last only for this query. Setting names are fixed
+// by the caller, never taken from input.
+export const queryWithSettings = async (
+  settings: Record<string, string>,
+  expr: string,
+  values?: unknown[],
+) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    for (const [name, value] of Object.entries(settings)) {
+      await client.query(`SELECT set_config($1, $2, true)`, [name, value]);
+    }
+    const r = await client.query(expr, values);
+    await client.query('COMMIT');
+    return r.rows as Grex[];
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+};
