@@ -22,6 +22,8 @@ export type Grex = {
   // The RHS registration's id: the node's own for an RHS node, the linked
   // record's for a WCVP species RHS also lists, else null.
   rhs_id?: string | null;
+  // WCVP's details, on a species page's own lookup of a WCVP node.
+  wcvp?: WcvpDetails | null;
   hypothetical?: boolean;
 };
 
@@ -32,3 +34,13 @@ export type Stat =
   | 'seed_parent_originators'
   | 'pollen_parent_originators'
   | 'year_genus_pct';
+
+// What a WCVP species page shows beyond its name: from core.node.
+export type WcvpDetails = {
+  plant_name_id: string;
+  lifeform_description: string | null;
+  climate_description: string | null;
+  geographic_area: string | null;
+  primary_author: string | null;
+  first_published: string | null;
+};

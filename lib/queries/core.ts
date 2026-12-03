@@ -30,6 +30,18 @@ export const GREX_COLUMNS = `
     SELECT min(k.source_id) FROM core.names k WHERE k.node_id = n.id AND k.source = 'rhs'
   ) END AS rhs_id`;
 
+// WCVP's details as one object, for a page's own lookup of a node: null
+// for RHS nodes.
+export const WCVP_DETAILS = `
+  CASE WHEN n.source = 'wcvp' THEN json_build_object(
+    'plant_name_id', substr(n.id, 2),
+    'lifeform_description', n.lifeform_description,
+    'climate_description', n.climate_description,
+    'geographic_area', n.geographic_area,
+    'primary_author', n.primary_author,
+    'first_published', n.first_published
+  ) END AS wcvp`;
+
 const parent = (role: 'seed' | 'pollen', alias: string) => `
   LEFT JOIN LATERAL (
     SELECT p.id, p.genus, p.epithet
