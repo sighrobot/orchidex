@@ -24,9 +24,9 @@ export const queryGrexById = (id: string): Promise<Grex[]> =>
     [toIds(id)],
   );
 
-// By name, as a URL without an id gives it. Names are compared as meristem
-// keys them (case, accents, rank words and × don't matter). Where a name means
-// several orchids, the one whose own name it is comes first.
+// By name, as a URL without an id gives it. Names are compared by their
+// core.name_key (case, accents, rank words and × don't matter). Where a name
+// means several orchids, the one whose own name it is comes first.
 export const queryGrexByName = async (
   genus: string,
   epithet: string,

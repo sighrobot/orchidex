@@ -21,7 +21,7 @@ type AddParam = (value: unknown) => string;
 
 const NATURAL_HYBRID_REGISTRANT = 'This is a natural hybrid';
 
-// Columns compared the way meristem compares names (core.norm: case, accents
+// Columns compared the way core compares names (core.norm: case, accents
 // and apostrophes don't matter). The rest are compared case-insensitively.
 const NORMALIZED = [
   'epithet',
@@ -137,7 +137,7 @@ function expandAbbreviation(q: string) {
 
 // core.search() groups and hashes every match; the default 2MB spills the
 // broad ones ("c", "phal") to disk. 8MB keeps them in memory: phal 289 → 216
-// ms in meristem's measurements. SET LOCAL, so it lasts only for the search.
+// ms. SET LOCAL, so it lasts only for the search.
 const SEARCH_SETTINGS = { work_mem: '8MB' };
 
 export type SearchResult = { results: Grex[]; total: number };
@@ -159,7 +159,7 @@ export async function searchRegistry(
 
   if (p.q) {
     // core.search() must be called with the text as a parameter of a one-off
-    // query, as here, so the planner sees it (meristem docs/core-layer.md).
+    // query, as here, so the planner sees it.
     from = `core.search(${add(expandAbbreviation(p.q))}) s JOIN core.node n ON n.id = s.id`;
   }
 

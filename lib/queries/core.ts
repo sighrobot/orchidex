@@ -1,7 +1,6 @@
-// Orchidex reads meristem's `core` schema: one row per orchid in `core.node`
-// (WCVP species, ids like K36003, and RHS registrations, ids like 52218),
-// parent links in `core.edge`, and every name either source uses in
-// `core.names`. See meristem's docs/core-layer.md.
+// Orchidex reads the `core` schema: one row per orchid in `core.node` (WCVP
+// species, ids like K36003, and RHS registrations, ids like 52218), parent
+// links in `core.edge`, and every name either source uses in `core.names`.
 //
 // GREX_COLUMNS and GREX_JOINS turn a `core.node` row, aliased `n`, into the
 // `Grex` shape the UI uses, so pages and components don't change:

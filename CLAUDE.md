@@ -1,6 +1,6 @@
 # Orchidex
 
-Orchidex is a web app for exploring orchid species and hybrids. Users can visualize complex ancestries, search hybrid registrations, and learn about the people and organizations who grow and discover orchids. Data comes from the Royal Horticultural Society (RHS) orchid registry and Kew's World Checklist of Vascular Plants (WCVP), combined by meristem.
+Orchidex is a web app for exploring orchid species and hybrids. Users can visualize complex ancestries, search hybrid registrations, and learn about the people and organizations who grow and discover orchids. Data comes from the Royal Horticultural Society (RHS) orchid registry and Kew's World Checklist of Vascular Plants (WCVP).
 
 ## Tech Stack
 
@@ -70,7 +70,7 @@ lib/
 
 ## Database
 
-The app reads meristem's `core` schema (see meristem's `docs/core-layer.md`), never `public.*` or `raw.*`:
+The app reads the `core` schema:
 - `core.node`: one row per orchid. WCVP taxa have ids like `K36003`, RHS registrations numeric ids like `902754`. WCVP decides species, RHS decides hybrids.
 - `core.edge`: resolved parent links (`child_id`, `parent_id`, `role` seed/pollen).
 - `core.names`: every name either source uses, with the node it means. Old RHS species ids resolve through it, and grex pages redirect them to the K node.
