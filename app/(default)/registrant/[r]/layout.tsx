@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import React from 'react';
 
 import { APP_TITLE } from 'lib/constants';
@@ -49,6 +50,11 @@ export async function generateMetadata({
   const { r } = await params;
   const name = decodeURIComponent(r);
   const summary = await fetchRegistrantSummary(name);
+
+  // Also in the page; here it runs before crawlers' responses start.
+  if (summary.total === 0) {
+    notFound();
+  }
 
   return {
     title: `${name} - ${APP_TITLE}`,
