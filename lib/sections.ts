@@ -1,3 +1,4 @@
+import { ERRATA_PAGES, errataHref } from 'lib/errata';
 import { EXPLORE_TOOLS } from 'lib/explore';
 
 // Groups of related pages. Any page under a section's `base` path gets a strip
@@ -35,6 +36,11 @@ export const SECTIONS: Section[] = [
     label: 'About',
     base: '/about',
     pages: [{ label: 'Our data', href: '/about/data' }],
+  },
+  {
+    label: 'Errata',
+    base: '/errata',
+    pages: ERRATA_PAGES.map((p) => ({ label: p.label, href: errataHref(p.slug) })),
   },
 ];
 

@@ -8,12 +8,12 @@
 .inner {
   display: flex;
   align-items: stretch;
-  height: 30px;
+  // Two thirds of the header's 60px.
+  height: 40px;
   max-width: 1500px;
   margin: 0 auto;
   padding: 0 10px;
   border-bottom: 1px solid t.fg(0.08);
-  font-size: 13px;
 }
 
 .section {

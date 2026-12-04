@@ -1,0 +1,160 @@
+@use 'theme' as t;
+
+.errata {
+  padding-bottom: 60px;
+
+  p {
+    margin-top: 10px;
+    max-width: 680px;
+    line-height: 1.5;
+  }
+
+  a {
+    text-decoration: underline;
+    font-weight: 400;
+  }
+}
+
+.section {
+  margin-top: 40px;
+}
+
+.h4 {
+  margin-top: 30px;
+  font-weight: 600;
+}
+
+.count {
+  color: t.fg(0.5);
+  font-weight: 300;
+  font-size: 0.85em;
+}
+
+.muted {
+  color: t.fg(0.5);
+}
+
+.text {
+  white-space: nowrap;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  margin-top: 15px;
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: auto;
+
+  th {
+    text-align: left;
+    font-weight: 600;
+    color: t.fg(0.6);
+    border-bottom: 1px solid t.fg(0.2);
+  }
+
+  th,
+  td {
+    padding: 10px 16px 10px 0;
+    line-height: 1.6;
+    vertical-align: top;
+  }
+
+  tr + tr td {
+    border-top: 1px solid t.fg(0.08);
+  }
+  td.middle {
+    vertical-align: middle;
+  }
+}
+
+// The overview's tables, one per part: fixed columns so the counts line up
+// from one to the next.
+.summary {
+  table-layout: fixed;
+
+  td:first-child {
+    width: 60%;
+  }
+
+  td:nth-child(2) {
+    width: 12%;
+  }
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  align-items: center;
+}
+
+// A table's heading row: the section's title, its pager at the right.
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  h3 {
+    margin: 0;
+  }
+}
+
+.pageButton {
+  width: max(2.2em, var(--slot));
+  height: 2.2em;
+  padding: 0;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: t.fg();
+  cursor: pointer;
+
+  &:hover:not(:disabled):not([aria-current]) {
+    background: t.$hover;
+  }
+
+  // The orchid accent, as on the section strip's current tab.
+  &[aria-current] {
+    border-color: rgb(218, 112, 214);
+    background: rgba(218, 112, 214, 0.14);
+    font-weight: 600;
+    cursor: default;
+  }
+
+  &:disabled {
+    color: t.fg(0.3);
+    cursor: default;
+  }
+}
+
+.gap {
+  width: max(2.2em, var(--slot));
+  text-align: center;
+  color: t.fg(0.5);
+}
+
+// Column widths come from the table's <colgroup>; long words wrap rather than
+// widen a column.
+.fixed {
+  table-layout: fixed;
+
+  td {
+    overflow-wrap: anywhere;
+  }
+}
+
+// Holds a table that scrolls sideways when the screen is narrower than the
+// table's minimum width.
+.scroll {
+  overflow-x: auto;
+}
