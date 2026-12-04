@@ -10,11 +10,15 @@
 // Text the UI expects as '' when missing is coalesced to ''. Registration dates
 // come back as 'YYYY-MM-DD'. Parents are the record's own text, or, for a WCVP
 // species with no RHS record of its own (some natural hybrids), the names of
-// the parents `core.edge` resolved. A parent id is the resolved parent node.
+// the parents `core.edge` resolved. A parent id and kind are the resolved
+// parent node's. `kind` and `is_intergeneric` say what the orchid is: the
+// badges, filters and counts all read them.
 export const GREX_COLUMNS = `
   n.id,
   n.genus,
   n.epithet,
+  n.kind,
+  n.is_intergeneric,
   coalesce(n.registrant_name, '') AS registrant_name,
   coalesce(n.originator_name, '') AS originator_name,
   coalesce(to_char(n.registered_on, 'YYYY-MM-DD'), '') AS date_of_registration,
@@ -24,6 +28,8 @@ export const GREX_COLUMNS = `
   coalesce(n.pollen_parent_epithet, pp.epithet, '') AS pollen_parent_epithet,
   sp.id AS seed_parent_id,
   pp.id AS pollen_parent_id,
+  sp.kind AS seed_parent_kind,
+  pp.kind AS pollen_parent_kind,
   n.ipni_id,
   n.descendant_depth,
   CASE WHEN n.source = 'rhs' THEN n.id ELSE (
@@ -44,7 +50,7 @@ export const WCVP_DETAILS = `
 
 const parent = (role: 'seed' | 'pollen', alias: string) => `
   LEFT JOIN LATERAL (
-    SELECT p.id, p.genus, p.epithet
+    SELECT p.id, p.genus, p.epithet, p.kind
     FROM core.edge e JOIN core.node p ON p.id = e.parent_id
     WHERE e.child_id = n.id AND e.role = '${role}'
     ORDER BY p.id

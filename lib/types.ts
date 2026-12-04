@@ -5,10 +5,25 @@ export type BaseProps = {
   style?: CSSProperties;
 };
 
+// What an orchid is, from core.node:
+//   species  a wild species
+//   natural  a natural hybrid
+//   primary  a grex of two species (or a natural hybrid and one of its parents)
+//   complex  a grex with any other hybrid parent
+//   hybrid   a grex with an unknown parent: primary or complex, nothing says which
+export type Kind = 'species' | 'natural' | 'primary' | 'complex' | 'hybrid';
+
 export type Grex = {
   id: string;
   genus: string;
   epithet: string;
+  // Missing on a grex built in the browser (a hypothetical cross, or a parent
+  // known only by name): see isSpecies.
+  kind?: Kind | null;
+  is_intergeneric?: boolean;
+  // The resolved parents' kinds; null for a parent that isn't a node.
+  seed_parent_kind?: Kind | null;
+  pollen_parent_kind?: Kind | null;
   originator_name: string;
   registrant_name: string;
   date_of_registration: string;

@@ -6,6 +6,7 @@ import { Check, Sparkles } from 'lucide-react';
 import GrexView from 'app/(default)/[genus]/[...genusRouteParams]/view';
 import { Padded } from 'components/container/container';
 import { Name } from 'components/grex/name';
+import { crossKind } from 'components/pills/pills';
 import { queryGrexById, queryGrexChild } from 'lib/queries/grex';
 import { formatName } from 'lib/string';
 import { Grex } from 'lib/types';
@@ -191,6 +192,8 @@ export default async function Hybridize({
                   hypothetical: true,
                   genus: ' ',
                   epithet: 'Your Hybrid',
+                  kind: crossKind(seed, pollen),
+                  is_intergeneric: seed.genus !== pollen.genus,
                   seed_parent_id: seed.id,
                   seed_parent_genus: seed.genus,
                   seed_parent_epithet: seed.epithet,
