@@ -2,7 +2,6 @@ import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 
 import { GREX_COLUMNS, GREX_JOINS } from './core';
-import { typeCondition } from './search';
 
 export type RegistrantRole = 'registrant' | 'originator';
 export const REGISTRANT_PAGE_SIZE = 100;
@@ -38,7 +37,8 @@ const genera = (role: RegistrantRole) => `coalesce((
 ), '[]')`;
 
 // What the page says about someone, from all their records at once. Primary
-// and intergeneric follow the badges in components/pills/pills.tsx.
+// and intergeneric are the badges' (components/pills/pills.tsx): a natural
+// hybrid isn't counted as primary.
 export const queryRegistrantSummary = async (
   name: string,
 ): Promise<RegistrantSummary> => {
@@ -53,9 +53,9 @@ export const queryRegistrantSummary = async (
        (SELECT min(extract(year FROM registered_on))::int FROM mine) AS first_year,
        (SELECT max(extract(year FROM registered_on))::int FROM mine) AS last_year,
        (SELECT count(*)::int FROM mine n
-         WHERE ${typeCondition('primary')} AND NOT ${typeCondition('natural')}) AS primary,
+         WHERE n.kind = 'primary') AS primary,
        (SELECT count(*)::int FROM mine n
-         WHERE n.seed_parent_genus IS DISTINCT FROM n.pollen_parent_genus) AS intergeneric,
+         WHERE n.is_intergeneric) AS intergeneric,
        ${genera('registrant')} AS registrant_genera,
        ${genera('originator')} AS originator_genera`,
     [name],

@@ -19,8 +19,6 @@ import { GREX_COLUMNS, GREX_JOINS } from './core';
 // for SQL that's actually included.
 type AddParam = (value: unknown) => string;
 
-const NATURAL_HYBRID_REGISTRANT = 'This is a natural hybrid';
-
 // Columns compared the way core compares names (core.norm: case, accents
 // and apostrophes don't matter). The rest are compared case-insensitively.
 const NORMALIZED = [
@@ -69,59 +67,19 @@ function parentCondition(p: SearchParams, add: AddParam) {
   return `((${asListed.join(' AND ')}) OR (${reversed.join(' AND ')}))`;
 }
 
-// SQL versions of the badge rules in components/pills/pills.tsx. One
-// difference: natural hybrids also count as primary here, since every natural
-// hybrid is a cross of two species.
-export function typeCondition(type: SearchType | SearchOrigin | 'natural') {
-  const first = (col: string) => `left(n.${col}, 1)`;
-  const startsLower = (col: string) => `${first(col)} = lower(${first(col)})`;
-  const present = (col: string) => `coalesce(n.${col}, '') <> ''`;
+// The kinds (lib/types.ts) each filter matches. Natural hybrids also count as
+// primary, since every natural hybrid is a cross of two species. A grex with
+// an unknown parent (kind 'hybrid') is neither primary nor complex.
+const TYPE_KINDS: Record<SearchType | SearchOrigin | 'natural', string[]> = {
+  species: ['species'],
+  hybrid: ['natural', 'primary', 'complex', 'hybrid'],
+  natural: ['natural'],
+  primary: ['primary', 'natural'],
+  complex: ['complex'],
+};
 
-  const hasParents = `(${present('seed_parent_epithet')} AND ${present(
-    'pollen_parent_epithet'
-  )})`;
-  // A parent recorded with an unknown character, chr(65533) "�".
-  const parentIsNatural = `(${first(
-    'seed_parent_epithet'
-  )} = chr(65533) OR ${first('pollen_parent_epithet')} = chr(65533))`;
-  const lowerEpithet = `(${startsLower('epithet')} AND ${first(
-    'epithet'
-  )} !~ '[0-9]')`;
-  const natural = `(${first(
-    'epithet'
-  )} = '×' OR (${hasParents} AND (coalesce(n.registrant_name, '') = '${NATURAL_HYBRID_REGISTRANT}' OR (NOT ${parentIsNatural} AND ${lowerEpithet}))))`;
-  const species = `(NOT ${hasParents} AND ${lowerEpithet} AND ${first(
-    'epithet'
-  )} <> '×')`;
-  // RHS placeholder codes for unknown parents ("na na", "na uk").
-  const isCode = (col: string) =>
-    `lower(coalesce(n.${col}, '')) IN ('na', 'uk')`;
-  const parentIsCode = `(${[
-    'seed_parent_genus',
-    'seed_parent_epithet',
-    'pollen_parent_genus',
-    'pollen_parent_epithet',
-  ]
-    .map(isCode)
-    .join(' OR ')})`;
-  const speciesParents = `(${hasParents} AND NOT ${parentIsNatural} AND NOT ${parentIsCode} AND ${startsLower(
-    'seed_parent_epithet'
-  )} AND ${startsLower('pollen_parent_epithet')})`;
-  const primary = `(${natural} OR ${speciesParents})`;
-
-  switch (type) {
-    case 'species':
-      return species;
-    case 'hybrid':
-      return `NOT ${species}`;
-    case 'natural':
-      return natural;
-    case 'primary':
-      return primary;
-    // Every other hybrid: at least one parent is itself a hybrid.
-    case 'complex':
-      return `(NOT ${species} AND NOT ${primary})`;
-  }
+function typeCondition(type: SearchType | SearchOrigin | 'natural') {
+  return `n.kind IN (${TYPE_KINDS[type].map((k) => `'${k}'`).join(', ')})`;
 }
 
 // A genus abbreviation as the first word ("Rlc. Memoria") is searched as the
@@ -178,9 +136,7 @@ export async function searchRegistry(
     where.push(typeCondition('natural'));
   }
   if (p.type === 'hybrid' && p.intergeneric) {
-    where.push(
-      `coalesce(n.seed_parent_genus, '') <> coalesce(n.pollen_parent_genus, '')`
-    );
+    where.push('n.is_intergeneric');
   }
   // As 'YYYY-MM-DD' text, so a bare year or year-month compares as before.
   const date = `to_char(n.registered_on, 'YYYY-MM-DD')`;
