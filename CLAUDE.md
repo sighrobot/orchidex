@@ -105,4 +105,3 @@ Connection uses `SB_PG_POOL_URL` env variable via `lib/storage/pool.ts`.
 - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase client
 - `SB_PG_POOL_URL` — PostgreSQL connection string
 - `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` — Auth config
-- `DD_RUM_APP_ID` / `DD_RUM_CLIENT_TOKEN` — Datadog RUM
