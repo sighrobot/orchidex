@@ -3,6 +3,7 @@ import type { MetadataRoute } from 'next';
 import { makeHrefGrex } from 'components/link/grex';
 import { makeHrefPeople } from 'components/link/people';
 import { GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
+import { ERRATA_PAGES, errataHref } from 'lib/errata';
 import { SITE_URL, SITEMAP_IDS } from 'lib/sitemap';
 import { queryOrThrow } from 'lib/storage/pg';
 
@@ -20,6 +21,8 @@ const PAGES = [
   'search-advanced',
   'about',
   'about/data',
+  'errata',
+  ...ERRATA_PAGES.map((p) => errataHref(p.slug).slice(1)),
   'learn',
   'learn/hybridize',
   'learn/genus-dominance',
