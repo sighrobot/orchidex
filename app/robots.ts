@@ -1,10 +1,10 @@
 import type { MetadataRoute } from 'next';
 
-import { SITEMAP_IDS, sitemapUrl } from 'lib/sitemap';
+import { SITEMAP_INDEX_URL } from 'lib/sitemap';
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: { userAgent: '*', allow: '/' },
-    sitemap: SITEMAP_IDS.map(sitemapUrl),
+    sitemap: SITEMAP_INDEX_URL,
   };
 }
