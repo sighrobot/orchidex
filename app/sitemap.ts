@@ -36,24 +36,6 @@ export async function generateSitemaps() {
 const entries = (paths: string[]): MetadataRoute.Sitemap =>
   paths.map((path) => ({ url: `${SITE_URL}${path}` }));
 
-type NodeRow = { id: string; genus: string; epithet: string };
-
-// Orchid pages from core.node. 'na' is RHS's placeholder genus; the genus
-// list leaves it out too. makeHrefGrex kebab-cases the name, which leaves
-// only letters, digits and hyphens; encodeURI escapes the letters outside
-// ASCII.
-const orchids = async (where: string, values: unknown[] = []) => {
-  const nodes = (await queryOrThrow(
-    `SELECT id, genus, epithet
-     FROM core.node
-     WHERE genus <> 'na' AND ${where}
-     ORDER BY id`,
-    values,
-  )) as unknown as NodeRow[];
-
-  return entries(nodes.map((node) => encodeURI(makeHrefGrex(node))));
-};
-
 export default async function sitemap(props: {
   id: Promise<string>;
 }): Promise<MetadataRoute.Sitemap> {
@@ -99,15 +81,21 @@ export default async function sitemap(props: {
       );
     }
 
-    // WCVP's accepted taxa, natural hybrids it recognises included.
-    case 'species':
-      return orchids(`source = 'wcvp'`);
-
-    // RHS records whose id ends in the file's digit: grexes, and the RHS
-    // synonyms and species WCVP can't settle.
+    // Every orchid page whose id ends in the file's digit. 'na' is RHS's
+    // placeholder genus; the genus list leaves it out too.
     default: {
-      const digit = id.replace('hybrids-', '');
-      return orchids(`source = 'rhs' AND right(id, 1) = $1`, [digit]);
+      const digit = id.replace('grex-', '');
+      const nodes = (await queryOrThrow(
+        `SELECT id, genus, epithet
+         FROM core.node
+         WHERE genus <> 'na' AND right(id, 1) = $1
+         ORDER BY id`,
+        [digit],
+      )) as unknown as { id: string; genus: string; epithet: string }[];
+
+      // makeHrefGrex kebab-cases the name, which leaves only letters, digits
+      // and hyphens; encodeURI escapes the letters outside ASCII.
+      return entries(nodes.map((node) => encodeURI(makeHrefGrex(node))));
     }
   }
 }
