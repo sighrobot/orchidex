@@ -82,14 +82,16 @@ export default async function sitemap(props: {
     }
 
     // Every orchid page whose id ends in the file's digit. 'na' is RHS's
-    // placeholder genus; the genus list leaves it out too.
+    // placeholder genus; the genus list leaves it out too. Ordered by a hash
+    // of the id: shuffled, so the file doesn't read as the registry in order,
+    // but the same each day, so two days' files can be compared.
     default: {
       const digit = id.replace('grex-', '');
       const nodes = (await queryOrThrow(
         `SELECT id, genus, epithet
          FROM core.node
          WHERE genus <> 'na' AND right(id, 1) = $1
-         ORDER BY id`,
+         ORDER BY md5(id)`,
         [digit],
       )) as unknown as { id: string; genus: string; epithet: string }[];
 
