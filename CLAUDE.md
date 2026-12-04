@@ -68,6 +68,18 @@ lib/
 - **Dynamic route params** are typed as Promises in Next.js 15+ (e.g., `params: Promise<{ genus: string }>`)
 - **Next.js docs** for the installed version ship in `node_modules/next/dist/docs/`; check them before relying on remembered Next.js APIs, since Next 16 changed several
 
+## Sitemaps
+
+`app/sitemap.ts` lists the site's public pages for search engines, in the files `lib/sitemap.ts` names (`pages`, `genera`, `people`, `grex-0` to `grex-9`). `/sitemap_index.xml` lists them, and `robots.txt` points there.
+
+**When a public route is added, removed, renamed or changes its URL shape, update the sitemaps in the same change:**
+- A static page: add it to `PAGES` in `app/sitemap.ts`, or remove it.
+- Orchid, registrant, genus or parentage URLs: the sitemaps build them with `makeHrefGrex`, `makeHrefPeople` and the genus paths in `app/sitemap.ts`. A new URL shape must go through those, or the sitemaps list URLs that redirect or 404.
+- A new kind of page with one URL per row (e.g. one per node or per person): give it a file in `SITEMAP_IDS` and a case in `app/sitemap.ts`.
+- Pages behind login, API routes and search results stay out.
+
+Next writes URLs into `<loc>` unescaped, so percent-encode each path segment.
+
 ## Database
 
 The app reads the `core` schema:
