@@ -30,7 +30,7 @@ Species have no ancestry; use get_orchid for them.`,
     },
     required: ['orchid'],
   },
-  async handler({ orchid, max_ancestors }, { baseUrl }) {
+  async handler({ orchid, max_ancestors }, ctx) {
     const grex = await resolveOrchid(orchid);
     const [ancestors, counts] = await Promise.all([
       queryAncestry(grex.id),
@@ -43,7 +43,7 @@ Species have no ancestry; use get_orchid for them.`,
     const resolved = founders.reduce((sum, r) => sum + r.contribution, 0);
 
     return {
-      orchid: toOrchid(grex, baseUrl),
+      orchid: toOrchid(grex, ctx),
       // core.node's depth counts the longest line; the nearest depths are a
       // floor for it.
       generations: ancestors.reduce(
@@ -52,14 +52,14 @@ Species have no ancestry; use get_orchid for them.`,
       ),
       ancestor_count: ancestors.length,
       species_composition: founders.map((r) => ({
-        ...toSummary(r),
+        ...toSummary(r, ctx),
         percent: percent(r.contribution),
       })),
       unresolved_percent: ancestors.length
         ? percent(Math.max(0, 1 - resolved))
         : 0,
       ancestors: ancestors.slice(0, max_ancestors).map((r) => ({
-        ...toSummary(r),
+        ...toSummary(r, ctx),
         generation: r.depth,
         percent: percent(r.contribution),
       })),
@@ -93,7 +93,7 @@ export const getProgeny = defineTool({
     },
     required: ['orchid'],
   },
-  async handler({ orchid, generations, sort, limit, offset }, { baseUrl }) {
+  async handler({ orchid, generations, sort, limit, offset }, ctx) {
     const grex = await resolveOrchid(orchid);
     const [{ total, by_generation, results }, counts] = await Promise.all([
       queryProgeny(grex.id, {
@@ -106,13 +106,13 @@ export const getProgeny = defineTool({
     ]);
 
     return {
-      orchid: toOrchid(grex, baseUrl),
+      orchid: toOrchid(grex, ctx),
       all_descendants: counts.descendant_count,
       descendant_generations: counts.descendant_depth,
       ...page(total, offset, results.length),
       by_generation,
       results: results.map((r) => ({
-        ...toSummary(r),
+        ...toSummary(r, ctx),
         generation: r.generation,
         offspring: r.child_count,
       })),

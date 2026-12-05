@@ -1,3 +1,5 @@
+import type { UpstreamSource } from './attribution';
+
 // A small, dependency-free tool definition for the MCP server: a JSON Schema
 // for the arguments (the subset below), a handler, and the validation that
 // keeps handlers from seeing anything the schema doesn't allow.
@@ -32,6 +34,9 @@ export type ToolContext = {
   // Origin of the incoming request, e.g. https://orchidex.org. Used to build
   // links back to the site.
   baseUrl: string;
+  // Records that the result uses a publisher's data, so its attribution
+  // credits them. toOrchid and toSummary call it for every record.
+  cite: (...sources: UpstreamSource[]) => void;
 };
 
 export type ToolAnnotations = {

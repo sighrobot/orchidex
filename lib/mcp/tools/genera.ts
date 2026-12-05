@@ -23,7 +23,9 @@ export const listGenera = defineTool({
       limit: limit(50, 1000),
     },
   },
-  async handler({ query, limit }) {
+  async handler({ query, limit }, ctx) {
+    // Counts cover WCVP species and RHS records alike.
+    ctx.cite('rhs', 'wcvp');
     const { total, genera } = await queryGenera(query, limit);
     return {
       total,
@@ -52,7 +54,8 @@ export const getGenus = defineTool({
     },
     required: ['genus'],
   },
-  async handler({ genus: raw }, { baseUrl }) {
+  async handler({ genus: raw }, ctx) {
+    ctx.cite('rhs', 'wcvp');
     const genus = resolveGenusName(raw);
     const profile = await queryGenus(genus);
     if (!profile) {
@@ -63,8 +66,8 @@ export const getGenus = defineTool({
     return {
       ...profile,
       abbreviation: abbreviationFor(genus),
-      recent: profile.recent.map(toSummary),
-      ...genusUrls(baseUrl, genus),
+      recent: profile.recent.map((g) => toSummary(g, ctx)),
+      ...genusUrls(ctx.baseUrl, genus),
     };
   },
 });

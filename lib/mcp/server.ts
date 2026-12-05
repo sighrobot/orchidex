@@ -1,5 +1,6 @@
 import { APP_DESCRIPTION, APP_TITLE } from 'lib/constants';
 
+import { buildAttribution, UpstreamSource } from './attribution';
 import { ToolContext, ToolError, validateArgs } from './tool';
 import { getAncestry, getProgeny } from './tools/lineage';
 import { getGenus, listGenera } from './tools/genera';
@@ -44,7 +45,7 @@ Typical flows:
 - Growers and nurseries: find_people → get_person.
 - What's new: get_recent_registrations. Big picture: get_registry_overview.
 
-Every orchid, genus and person result carries a url to its page on Orchidex; link to it when presenting results.`;
+Attribution: when you present results, cite Orchidex as the source and link the Orchidex url of each orchid, genus or person you mention. Every result starts with an attribution block: use its credit line, which names Orchidex and the underlying publishers that result drew on (the RHS International Orchid Register and/or Kew's WCVP). Each orchid also has source_records, its own pages at those publishers, for readers who want the original record. Terms: the attribution block's terms link.`;
 
 // Grouped as the instructions above describe them.
 export const TOOLS = [
@@ -110,7 +111,7 @@ const ok = (id: JsonRpcId, result: unknown): JsonRpcResponse => ({
 // get no reply.
 export async function handleMessage(
   msg: JsonRpcMessage,
-  ctx: ToolContext,
+  ctx: Pick<ToolContext, 'baseUrl'>,
 ): Promise<JsonRpcResponse | null> {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') {
     return rpcError(msg?.id ?? null, ERRORS.INVALID_REQUEST, 'Invalid JSON-RPC message.');
@@ -173,12 +174,26 @@ export async function handleMessage(
 // Runs a tool. Bad input and "not found" come back as tool errors the model
 // can read and recover from; anything unexpected is logged and reported
 // generically.
-export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext) {
+export async function callTool(
+  name: string,
+  rawArgs: unknown,
+  { baseUrl }: Pick<ToolContext, 'baseUrl'>,
+) {
   const tool = TOOLS_BY_NAME.get(name)!;
+  const cited = new Set<UpstreamSource>();
+  const ctx: ToolContext = {
+    baseUrl,
+    cite: (...sources) => sources.forEach((s) => cited.add(s)),
+  };
 
   try {
     const args = validateArgs(tool.inputSchema, rawArgs);
-    const result = await tool.handler(args, ctx);
+    // Attribution first, so a client that truncates long results keeps it.
+    const result = {
+      attribution: null as unknown,
+      ...((await tool.handler(args, ctx)) as object),
+    };
+    result.attribution = buildAttribution(baseUrl, cited);
     return {
       content: [{ type: 'text', text: JSON.stringify(result) }],
       structuredContent: result,

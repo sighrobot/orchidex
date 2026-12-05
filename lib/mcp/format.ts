@@ -4,6 +4,9 @@ import { abbreviationFor } from 'lib/queries/genera';
 import { formatName } from 'lib/string';
 import { Grex, Kind } from 'lib/types';
 
+import { sourceLinks, sourcesOf } from './attribution';
+import type { ToolContext } from './tool';
+
 // The shapes MCP tools return. Rows come in the UI's `Grex` shape (empty
 // strings for missing text); agents get plain names, nulls, the orchid's kind
 // and a link to its page on Orchidex.
@@ -36,7 +39,10 @@ export type Orchid = {
   // The RHS registration's id, when there is one (WCVP species RHS also
   // lists have one besides their K id).
   rhs_id: string | null;
+  // Its page on Orchidex: the link to give when presenting it.
   url: string;
+  // Its own pages at the publishers Orchidex draws on, where it has them.
+  source_records: ReturnType<typeof sourceLinks>;
 };
 
 const orNull = (s?: string | null) => (s && s.trim() ? s.trim() : null);
@@ -60,7 +66,11 @@ const describe = (g: Grex) => {
   return g.is_intergeneric && g.kind !== 'species' ? `${base}, intergeneric` : base;
 };
 
-export function toOrchid(g: Grex, baseUrl: string): Orchid {
+// Every record a tool returns goes through toOrchid or toSummary, which
+// cite its publishers for the result's attribution. `ctx` is left out only
+// for text that isn't a result (error messages).
+export function toOrchid(g: Grex, ctx: Pick<ToolContext, 'baseUrl' | 'cite'>): Orchid {
+  ctx.cite(...sourcesOf(g));
   const name = formatName(g);
   return {
     id: g.id,
@@ -87,7 +97,8 @@ export function toOrchid(g: Grex, baseUrl: string): Orchid {
     originator: orNull(g.originator_name),
     registered: orNull(g.date_of_registration),
     rhs_id: g.rhs_id ?? null,
-    url: `${baseUrl}${makeHrefGrex(g)}`,
+    url: `${ctx.baseUrl}${makeHrefGrex(g)}`,
+    source_records: sourceLinks(g),
   };
 }
 
@@ -97,8 +108,11 @@ export type OrchidSummary = Pick<
   'id' | 'name' | 'kind' | 'registrant' | 'registered'
 > & { parentage: string | null };
 
-export function toSummary(g: Grex): OrchidSummary {
-  const o = toOrchid(g, '');
+export function toSummary(
+  g: Grex,
+  ctx?: Pick<ToolContext, 'cite'>,
+): OrchidSummary {
+  const o = toOrchid(g, { baseUrl: '', cite: ctx?.cite ?? (() => {}) });
   return {
     id: o.id,
     name: o.name,

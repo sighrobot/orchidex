@@ -20,7 +20,8 @@ export const findPeople = defineTool({
     },
     required: ['query'],
   },
-  async handler({ query, limit }) {
+  async handler({ query, limit }, ctx) {
+    ctx.cite('rhs');
     const people = await searchPeople(query, limit);
     return { returned: people.length, people };
   },
@@ -46,7 +47,8 @@ export const getPerson = defineTool({
     },
     required: ['name'],
   },
-  async handler({ name, recent_limit }, { baseUrl }) {
+  async handler({ name, recent_limit }, ctx) {
+    ctx.cite('rhs');
     const profile = await queryPerson(name, { recentLimit: recent_limit });
     if (!profile) {
       throw new ToolError(
@@ -55,8 +57,8 @@ export const getPerson = defineTool({
     }
     return {
       ...profile,
-      recent: profile.recent.map(toSummary),
-      url: personUrl(baseUrl, name),
+      recent: profile.recent.map((g) => toSummary(g, ctx)),
+      url: personUrl(ctx.baseUrl, name),
     };
   },
 });

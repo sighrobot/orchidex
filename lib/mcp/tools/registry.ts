@@ -13,16 +13,11 @@ export const getRegistryOverview = defineTool({
   name: 'get_registry_overview',
   title: 'Registry overview',
   description:
-    'Headline numbers for everything Orchidex holds: orchids by kind (species, natural, primary, complex, hybrid with an unknown parent), registrations, intergeneric hybrids, genera and registrants, the date range of registrations and how many were registered this year and last. Also states the data sources. A good first call to orient yourself.',
+    'Headline numbers for everything Orchidex holds: orchids by kind (species, natural, primary, complex, hybrid with an unknown parent), registrations, intergeneric hybrids, genera and registrants, the date range of registrations and how many were registered this year and last. A good first call to orient yourself.',
   inputSchema: { properties: {} },
-  async handler() {
-    return {
-      ...(await queryOverview()),
-      sources: [
-        'Royal Horticultural Society (RHS) International Orchid Register',
-        'World Checklist of Vascular Plants (WCVP), Royal Botanic Gardens, Kew',
-      ],
-    };
+  async handler(_args, ctx) {
+    ctx.cite('rhs', 'wcvp');
+    return queryOverview();
   },
 });
 
@@ -42,7 +37,7 @@ export const getRecentRegistrations = defineTool({
       limit: limit(50, 500),
     },
   },
-  async handler({ genus, since, limit }, { baseUrl }) {
+  async handler({ genus, since, limit }, ctx) {
     const { latest, since: from, results } = await queryRecent({
       genus: genus ? resolveGenusName(genus) : undefined,
       since,
@@ -52,7 +47,7 @@ export const getRecentRegistrations = defineTool({
       latest_registration_date: latest,
       since: from,
       returned: results.length,
-      results: results.map((g) => toOrchid(g, baseUrl)),
+      results: results.map((g) => toOrchid(g, ctx)),
     };
   },
 });
@@ -82,7 +77,9 @@ export const getRegistrationTrends = defineTool({
       },
     },
   },
-  async handler({ by, genus, person }) {
+  async handler({ by, genus, person }, ctx) {
+    // Registrations are RHS records.
+    ctx.cite('rhs');
     const resolvedGenus = genus ? resolveGenusName(genus) : undefined;
     const series = await queryTrends({
       bucket: by as TrendBucket,

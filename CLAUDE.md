@@ -85,7 +85,7 @@ Next writes URLs into `<loc>` unescaped, so percent-encode each path segment.
 
 ## MCP Server
 
-`/api/mcp` is a stateless Model Context Protocol server (Streamable HTTP, JSON responses, no SDK dependency). `app/api/mcp/route.ts` is the transport; `lib/mcp/server.ts` handles JSON-RPC and lists the tools; each file in `lib/mcp/tools/` defines a domain's tools with `defineTool` (JSON Schema input, validated before the handler runs). Tools are read-only, take orchids as an id or a "Genus epithet" name (`lib/mcp/resolve.ts`), and return shapes from `lib/mcp/format.ts` with links back to the site. Throw `ToolError` for messages the model should see. SQL lives in `lib/queries/` and always uses `$n` parameters.
+`/api/mcp` is a stateless Model Context Protocol server (Streamable HTTP, JSON responses, no SDK dependency). `app/api/mcp/route.ts` is the transport; `lib/mcp/server.ts` handles JSON-RPC and lists the tools; each file in `lib/mcp/tools/` defines a domain's tools with `defineTool` (JSON Schema input, validated before the handler runs). Tools are read-only, take orchids as an id or a "Genus epithet" name (`lib/mcp/resolve.ts`), and return shapes from `lib/mcp/format.ts` with links back to the site. Throw `ToolError` for messages the model should see. Every result starts with an `attribution` block (`lib/mcp/attribution.ts`): Orchidex is the credited source, and underneath it the publishers the result actually used (RHS, WCVP). Records cite themselves through `toOrchid`/`toSummary`; a tool that returns only counts must call `ctx.cite(...)` itself. SQL lives in `lib/queries/` and always uses `$n` parameters.
 
 ## Database
 

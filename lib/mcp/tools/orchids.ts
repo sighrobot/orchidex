@@ -85,7 +85,7 @@ export const searchOrchids = defineTool({
       offset: OFFSET,
     },
   },
-  async handler(a, { baseUrl }) {
+  async handler(a, ctx) {
     const p: SearchParams = {};
     if (a.query) p.q = a.query;
     if (a.genus) p.genus = a.genus.startsWith('"') ? a.genus : resolveGenusName(a.genus);
@@ -133,7 +133,7 @@ export const searchOrchids = defineTool({
 
     return {
       ...page(total, a.offset, results.length),
-      results: results.map((g) => toOrchid(g, baseUrl)),
+      results: results.map((g) => toOrchid(g, ctx)),
     };
   },
 });
@@ -147,9 +147,9 @@ export const getOrchid = defineTool({
     properties: { orchid: ORCHID_REF },
     required: ['orchid'],
   },
-  async handler({ orchid }, { baseUrl }) {
+  async handler({ orchid }, ctx) {
     const grex = await resolveOrchid(orchid);
-    const o = toOrchid(grex, baseUrl);
+    const o = toOrchid(grex, ctx);
 
     const parentIds = [grex.seed_parent_id, grex.pollen_parent_id].filter(
       Boolean,
@@ -160,7 +160,7 @@ export const getOrchid = defineTool({
       queryLineageCounts(grex.id),
     ]);
     const byId = new Map(
-      parents.map((p) => [p.id, toOrchid(p, baseUrl)] as const),
+      parents.map((p) => [p.id, toOrchid(p, ctx)] as const),
     );
     const w = grex.wcvp;
 
@@ -190,8 +190,6 @@ export const getOrchid = defineTool({
             native_range: w.geographic_area,
             life_form: w.lifeform_description,
             climate: w.climate_description,
-            source:
-              'World Checklist of Vascular Plants (WCVP), Royal Botanic Gardens, Kew',
           }
         : null,
     };
@@ -210,7 +208,7 @@ export const findCross = defineTool({
     },
     required: ['parent_a', 'parent_b'],
   },
-  async handler({ parent_a, parent_b }, { baseUrl }) {
+  async handler({ parent_a, parent_b }, ctx) {
     const [a, b] = await Promise.all([
       resolveOrchid(parent_a),
       resolveOrchid(parent_b),
@@ -218,11 +216,11 @@ export const findCross = defineTool({
     const crosses = await queryGrexChild(a.id, b.id);
 
     const result: Record<string, unknown> = {
-      parent_a: toOrchid(a, baseUrl),
-      parent_b: toOrchid(b, baseUrl),
+      parent_a: toOrchid(a, ctx),
+      parent_b: toOrchid(b, ctx),
       registered: crosses.length > 0,
       crosses: crosses.map((g) => ({
-        ...toOrchid(g, baseUrl),
+        ...toOrchid(g, ctx),
         direction:
           g.seed_parent_id === a.id ? 'parent_a × parent_b' : 'parent_b × parent_a',
       })),
