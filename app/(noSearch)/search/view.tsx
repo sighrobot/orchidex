@@ -3,7 +3,6 @@
 import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWRInfinite from 'swr/infinite';
-import { track } from '@vercel/analytics';
 import cn from 'classnames';
 import { ChevronDown } from 'lucide-react';
 
@@ -11,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Padded } from 'components/container/container';
 import { GrexTable } from 'components/grex/table';
 import { H2, H3 } from 'components/layout';
+import { track } from 'lib/analytics';
 import {
   countFilters,
   effectiveSort,

@@ -1,6 +1,5 @@
 'use client';
 
-import { track } from '@vercel/analytics';
 import cn from 'classnames';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import React from 'react';
@@ -11,6 +10,7 @@ import {
   GrexTableColumn,
   SortDirection,
 } from 'components/grex/table';
+import { track } from 'lib/analytics';
 import {
   GrexWithGen,
   useProgenyAll,

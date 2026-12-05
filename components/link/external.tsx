@@ -1,16 +1,17 @@
 'use client';
 
-import { track } from '@vercel/analytics';
 import cn from 'classnames';
 
 import Link from 'next/link';
+
+import { EventProperties, track, TrackArgs } from 'lib/analytics';
 
 export const EXTERNAL_LINK_PROPS = {
   target: '_blank',
   rel: 'noreferrer noopener',
 };
 
-export default function ExternalLink({
+export default function ExternalLink<P extends EventProperties>({
   className,
   href,
   trackArgs,
@@ -18,10 +19,10 @@ export default function ExternalLink({
 }: {
   className?: string;
   href: string;
-  trackArgs?: Parameters<typeof track>;
+  trackArgs?: TrackArgs<P>;
   children: React.ReactNode;
 }) {
-  const handleTrack = trackArgs ? () => track(...trackArgs) : undefined;
+  const handleTrack = trackArgs ? () => track<P>(...trackArgs) : undefined;
 
   return (
     <Link

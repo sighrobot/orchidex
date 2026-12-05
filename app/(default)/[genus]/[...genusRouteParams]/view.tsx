@@ -1,12 +1,12 @@
 'use client';
 
-import { track } from '@vercel/analytics';
 import React from 'react';
 import { kebabCase } from 'lodash';
 
 import { Padded } from 'components/container/container';
 import { GrexHeader } from 'components/grex/header';
 
+import { track } from 'lib/analytics';
 import { formatName } from 'lib/string';
 import { AncestryViz } from 'components/viz/ancestry';
 import VizList from 'components/viz/list';

@@ -1,6 +1,5 @@
 'use client';
 
-import { track } from '@vercel/analytics';
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
 import React from 'react';
 
@@ -10,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { track } from 'lib/analytics';
 import {
   applyTheme,
   readPreference,

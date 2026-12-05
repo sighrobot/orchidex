@@ -1,6 +1,5 @@
 'use client';
 
-import { track } from '@vercel/analytics';
 import React, { useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { debounce, orderBy } from 'lodash';
@@ -8,6 +7,7 @@ import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
 import cn from 'classnames';
 
+import { track } from 'lib/analytics';
 import { ANCESTRY_NODE_ID_DELIMITER, useAncestry } from 'lib/hooks/useAncestry';
 import { formatName, repairMalformedNaturalHybridEpithet } from 'lib/string';
 import {

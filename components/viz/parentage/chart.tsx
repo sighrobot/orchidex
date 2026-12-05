@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { track } from '@vercel/analytics';
 import {
   ArrowLeft,
   ChevronDown,
@@ -23,6 +22,7 @@ import GenusInput from 'components/genus-input';
 import Toolbar from 'components/toolbar/toolbar';
 import { makeHrefGrex } from 'components/link/grex';
 import Tokens from 'components/viz/dominance/tokens';
+import { track } from 'lib/analytics';
 import { useResolvedTheme } from 'lib/hooks/useResolvedTheme';
 import { DARK_COLORS } from 'lib/theme';
 

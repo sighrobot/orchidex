@@ -2,12 +2,12 @@
 
 import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { track } from '@vercel/analytics';
 import { ArrowLeftRight, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { H2 } from 'components/layout';
 import GrexPicker from 'components/grex-picker';
+import { track } from 'lib/analytics';
 import { useGrex } from 'lib/hooks/useGrex';
 import { Grex } from 'lib/types';
 
