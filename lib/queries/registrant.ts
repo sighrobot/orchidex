@@ -94,3 +94,29 @@ export const queryRegistrantPage = async (
     total: rows.length ? parseInt(rows[0].total_count, 10) : 0,
   };
 };
+
+// Where someone's records are now, when no record has the name asked for.
+// RHS keeps people's names in ASCII and loses every accented letter, which
+// core repairs where it can (meristem's lost_word): 'J.Fernández' was
+// 'J.Fern\uFFFDndez', and a repair can change, or come undone, as RHS's data
+// grows. So a name means whoever's name differs from it only in letters RHS
+// loses (non-ASCII, U+FFFD) or that core may write for them (apostrophes):
+// the one such name, or null if none or several.
+export const queryRegistrantRename = async (
+  name: string,
+): Promise<string | null> => {
+  if (!name || !/[^\x01-\x7f]|'/.test(name)) return null;
+
+  const rows = (await queryOrThrow(
+    `SELECT DISTINCT p.name
+     FROM core.node n
+     CROSS JOIN LATERAL (VALUES (n.registrant_name), (n.originator_name)) p(name)
+     WHERE n.source = 'rhs'
+       AND regexp_replace(p.name, '[^\\x01-\\x7f]|''', '?', 'g')
+         = regexp_replace($1, '[^\\x01-\\x7f]|''', '?', 'g')
+     LIMIT 2`,
+    [name],
+  )) as unknown as { name: string }[];
+
+  return rows.length === 1 ? rows[0].name : null;
+};
