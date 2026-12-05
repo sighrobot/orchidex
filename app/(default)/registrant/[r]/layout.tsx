@@ -1,10 +1,12 @@
 import { cache } from 'react';
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import React from 'react';
 
+import { makeHrefPeople } from 'components/link/people';
 import { APP_TITLE } from 'lib/constants';
 import {
+  queryRegistrantRename,
   queryRegistrantSummary,
   RegistrantSummary,
 } from 'lib/queries/registrant';
@@ -41,6 +43,19 @@ const buildDescription = (name: string, s: RegistrantSummary) => {
 };
 
 export const fetchRegistrantSummary = cache(queryRegistrantSummary);
+const fetchRegistrantRename = cache(queryRegistrantRename);
+
+// No record has this name. If it is a name core has since repaired (or one
+// whose repair came undone), send the reader to the name now; otherwise 404.
+// Temporary, not permanent: a repair can change again as RHS's data grows,
+// and a cached permanent redirect would then loop.
+export const redirectOrNotFound = async (name: string): Promise<never> => {
+  const renamed = await fetchRegistrantRename(name);
+  if (renamed) {
+    redirect(makeHrefPeople({ registrant_name: renamed }, 'registrant'));
+  }
+  notFound();
+};
 
 export async function generateMetadata({
   params,
@@ -53,7 +68,7 @@ export async function generateMetadata({
 
   // Also in the page; here it runs before crawlers' responses start.
   if (summary.total === 0) {
-    notFound();
+    await redirectOrNotFound(name);
   }
 
   return {

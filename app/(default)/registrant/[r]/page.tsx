@@ -1,9 +1,12 @@
-import { notFound } from 'next/navigation';
 import React from 'react';
 
 import { queryRegistrantPage } from 'lib/queries/registrant';
 
-import { fetchRegistrantSummary, RegistrantPageParams } from './layout';
+import {
+  fetchRegistrantSummary,
+  redirectOrNotFound,
+  RegistrantPageParams,
+} from './layout';
 import RegistrantView from './view';
 
 export default async function RegistrantPage({
@@ -23,7 +26,7 @@ export default async function RegistrantPage({
 
   // No one by that name has registered or originated anything.
   if (summary.total === 0) {
-    notFound();
+    await redirectOrNotFound(name);
   }
 
   return (
