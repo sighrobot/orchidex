@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { track } from '@vercel/analytics';
 import { ArrowLeftRight, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -63,11 +64,13 @@ export default function Form() {
   };
 
   const swap = () => {
+    track('Swap hybridize parents');
     setPicked({ s: pollen ?? null, p: seed ?? null });
     go({ s: pollen?.id, p: seed?.id }, 'both');
   };
 
   const clear = () => {
+    track('Clear hybridize parents');
     setPicked({ s: null, p: null });
     go({}, 'both');
   };
