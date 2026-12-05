@@ -1,0 +1,56 @@
+@use 'theme' as t;
+
+.intro {
+  margin-top: 10px;
+  max-width: 600px;
+  color: t.fg(0.6);
+}
+
+.changelog {
+  section + section {
+    margin-top: 40px;
+  }
+}
+
+.year {
+  padding-bottom: 8px;
+  border-bottom: 1px solid t.fg(0.1);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  color: t.fg(0.5);
+}
+
+// Date on the left, the change on the right; stacked on phones.
+.entry {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 600px);
+  gap: 4px 20px;
+  padding: 20px 0;
+
+  & + & {
+    border-top: 1px solid t.fg(0.06);
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    list-style: disc;
+    line-height: 1.5;
+  }
+
+  li + li {
+    margin-top: 4px;
+  }
+}
+
+.date {
+  padding-top: 2px;
+  font-size: 14px;
+  color: t.fg(0.5);
+  white-space: nowrap;
+}

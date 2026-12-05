@@ -62,6 +62,14 @@ export default function About() {
             </dd>
 
             <dt>
+              <H3>What's new?</H3>
+            </dt>
+            <dd>
+              See the <Link href='/about/changelog'>Changelog</Link> for new
+              features and improvements since launch.
+            </dd>
+
+            <dt>
               <H3>How can I contact you?</H3>
             </dt>
             <dd>

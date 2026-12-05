@@ -34,7 +34,10 @@ export const SECTIONS: Section[] = [
   {
     label: 'About',
     base: '/about',
-    pages: [{ label: 'Our data', href: '/about/data' }],
+    pages: [
+      { label: 'Our data', href: '/about/data' },
+      { label: 'Changelog', href: '/about/changelog' },
+    ],
   },
 ];
 
