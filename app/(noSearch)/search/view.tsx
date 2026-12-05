@@ -3,6 +3,7 @@
 import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWRInfinite from 'swr/infinite';
+import { track } from '@vercel/analytics';
 import cn from 'classnames';
 import { ChevronDown } from 'lucide-react';
 
@@ -158,7 +159,12 @@ export default function SearchView() {
             <Button
               className='cursor-pointer'
               disabled={results.isLoadingMore}
-              onClick={results.loadMore}
+              onClick={() => {
+                track('Load more search results', {
+                  shown: results.items.length,
+                });
+                results.loadMore();
+              }}
               variant='outline'
             >
               {results.isLoadingMore

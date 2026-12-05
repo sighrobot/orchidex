@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
+import { track } from '@vercel/analytics';
 import {
   ArrowLeft,
   ChevronDown,
@@ -816,6 +817,7 @@ export default function ParentageChart({ data }: { data: ParentageData }) {
       const L = layoutRef.current;
       const i = L.item[k];
       if (i < 0) {
+        track('Open parentage group');
         setDrill(L.value[k]);
         return;
       }
@@ -886,9 +888,17 @@ export default function ParentageChart({ data }: { data: ParentageData }) {
   const startTour = () => {
     if (!steps.length) return;
     beforeTourRef.current = { type, parent, minProgeny, selected, drill };
+    track('Start parentage tour');
     setTour(0);
   };
   const endTour = () => {
+    // The last step's Next ends the tour too, so `step` equal to `of` means
+    // it was finished rather than closed early.
+    // Read from the ref: the Escape handler holds an older `endTour`.
+    const at = stateRef.current.tour;
+    if (at !== null) {
+      track('End parentage tour', { step: at + 1, of: steps.length });
+    }
     setTour(null);
     tourPointRef.current = null;
     hoverRef.current = null;
