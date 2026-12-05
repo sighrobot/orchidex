@@ -1,4 +1,5 @@
 import { APP_DESCRIPTION, APP_TITLE } from 'lib/constants';
+import { QUERY_CANCELED } from 'lib/queries/limited';
 
 import { buildAttribution, UpstreamSource } from './attribution';
 import { ToolContext, ToolError, validateArgs } from './tool';
@@ -200,9 +201,12 @@ export async function callTool(
       isError: false,
     };
   } catch (e) {
+    const timedOut = (e as { code?: string })?.code === QUERY_CANCELED;
     const message =
       e instanceof ToolError
         ? e.message
+        : timedOut
+        ? 'This request was too expensive and was stopped. Ask for less: fewer generations, a smaller limit or narrower filters.'
         : 'The Orchidex database could not answer this request. Try again shortly.';
     if (!(e instanceof ToolError)) console.error(`[mcp] ${name} failed`, e);
     return { content: [{ type: 'text', text: message }], isError: true };

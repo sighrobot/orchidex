@@ -7,7 +7,7 @@ export const findPeople = defineTool({
   name: 'find_people',
   title: 'Find registrants and originators',
   description:
-    'Find people and nurseries in the register by name (accent- and case-insensitive, matches anywhere in the name). The same grower often appears under several spellings, so this returns every matching name with how many hybrids it registered and originated. Pass an exact name to get_person.',
+    'Find people and nurseries in the register by name (accent- and case-insensitive; matches words starting with each word given, so "lines" finds "R. Lines" but not "Goldlines"). The same grower often appears under several spellings, so this returns every matching name with how many hybrids it registered and originated. Pass an exact name to get_person.',
   inputSchema: {
     properties: {
       query: {

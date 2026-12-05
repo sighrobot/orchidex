@@ -5,6 +5,7 @@ import { formatName } from 'lib/string';
 import { Grex, Kind } from 'lib/types';
 
 import { sourceLinks, sourcesOf } from './attribution';
+import { MAX_OFFSET } from './tool';
 import type { ToolContext } from './tool';
 
 // The shapes MCP tools return. Rows come in the UI's `Grex` shape (empty
@@ -139,13 +140,18 @@ export const genusUrls = (baseUrl: string, genus: string) => {
   };
 };
 
-// Paging fields every list result carries.
-export const page = (total: number, offset: number, returned: number) => ({
-  total,
-  returned,
-  offset,
-  next_offset: offset + returned < total ? offset + returned : null,
-});
+// Paging fields every list result carries. next_offset stops at MAX_OFFSET;
+// `total` still says how many matched.
+export const page = (total: number, offset: number, returned: number) => {
+  const next = offset + returned;
+  return {
+    total,
+    returned,
+    offset,
+    next_offset: next < total && next <= MAX_OFFSET ? next : null,
+    ...(next < total && next > MAX_OFFSET && { narrow_filters_to_see_more: true }),
+  };
+};
 
 export const percent = (fraction: number) =>
   Math.round(fraction * 10000) / 100;

@@ -8,7 +8,14 @@ import { capitalize } from 'lib/utils';
 
 import { page, toOrchid } from '../format';
 import { resolveOrchid } from '../resolve';
-import { DATE, defineTool, limit, OFFSET, ORCHID_REF } from '../tool';
+import {
+  DATE,
+  defineTool,
+  limit,
+  OFFSET,
+  ORCHID_REF,
+  ToolError,
+} from '../tool';
 
 // Splits "Paph. Maudiae" into genus and epithet. A single word is a genus if
 // it names (or abbreviates) one, otherwise an epithet.
@@ -26,7 +33,7 @@ const KINDS = ['species', 'hybrid', 'primary', 'complex', 'natural'] as const;
 export const searchOrchids = defineTool({
   name: 'search_orchids',
   title: 'Search orchids',
-  description: `Search every orchid Orchidex knows (WCVP species and RHS-registered hybrids) by name, parentage, people, type and registration date. All filters combine with AND. Text filters match anywhere in the field, case- and accent-insensitive; wrap a value in double quotes for an exact match (e.g. genus: "\\"Phalaenopsis\\""). Use this to find candidates, then get_orchid, get_ancestry or get_progeny with an id. Returns { total, results, next_offset }.`,
+  description: `Search every orchid Orchidex knows (WCVP species and RHS-registered hybrids) by name, parentage, people, type and registration date. Give at least one filter; they combine with AND. Text filters match anywhere in the field, case- and accent-insensitive; wrap a value in double quotes for an exact match (e.g. genus: "\\"Phalaenopsis\\""). Use this to find candidates, then get_orchid, get_ancestry or get_progeny with an id. Returns { total, results, next_offset }.`,
   inputSchema: {
     properties: {
       query: {
@@ -125,6 +132,15 @@ export const searchOrchids = defineTool({
     if (a.registered_from) p.from = a.registered_from;
     if (a.registered_to) p.to = a.registered_to;
     if (a.sort) p.sort = a.sort;
+
+    // Every criterion but the sort. Without one this would page through the
+    // whole register, which answers no question.
+    const { sort, ...criteria } = p;
+    if (!Object.keys(criteria).length) {
+      throw new ToolError(
+        'Give at least one filter (query, genus, epithet, parent, registrant, originator, kind, intergeneric or a date). To browse the newest registrations, use get_recent_registrations.',
+      );
+    }
 
     const { results, total } = await searchRegistry(p, {
       limit: a.limit,

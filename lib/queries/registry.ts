@@ -1,6 +1,6 @@
-import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 
+import { queryLimited } from './limited';
 import { GREX_COLUMNS, GREX_JOINS, IS_REGISTRATION } from './core';
 
 // Numbers for the whole of core.node: totals, the newest registrations and
@@ -22,7 +22,7 @@ export type RegistryOverview = {
 
 export async function queryOverview(): Promise<RegistryOverview> {
   const year = new Date().getFullYear();
-  const [row] = (await queryOrThrow(
+  const [row] = (await queryLimited(
     `SELECT
        count(*)::int AS orchids,
        (SELECT json_object_agg(kind, c) FROM (
@@ -56,7 +56,7 @@ export async function queryRecent({
   since?: string;
   limit: number;
 }): Promise<{ latest: string | null; since: string | null; results: Grex[] }> {
-  const [{ latest }] = (await queryOrThrow(
+  const [{ latest }] = (await queryLimited(
     `SELECT to_char(max(n.registered_on), 'YYYY-MM-DD') AS latest
      FROM core.node n WHERE ${IS_REGISTRATION} AND ($1::text IS NULL OR n.genus = $1)`,
     [genus ?? null],
@@ -73,7 +73,7 @@ export async function queryRecent({
 
   // RHS ids are given out in order, so within a day the longest, then
   // greatest, id is the newest (as /api/date orders them).
-  const results = await queryOrThrow(
+  const results = await queryLimited(
     `WITH page AS (
        SELECT n.id FROM core.node n
        WHERE ${IS_REGISTRATION} AND n.registered_on >= $1::date
@@ -107,7 +107,7 @@ export async function queryTrends({
       ? `(extract(decade FROM n.registered_on) * 10)::int`
       : `extract(year FROM n.registered_on)::int`;
 
-  return (await queryOrThrow(
+  return (await queryLimited(
     `SELECT ${period} AS period, count(*)::int AS count
      FROM core.node n
      WHERE ${IS_REGISTRATION} AND n.genus <> 'na'

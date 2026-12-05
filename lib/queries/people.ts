@@ -1,6 +1,6 @@
-import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 
+import { queryLimited } from './limited';
 import { GREX_COLUMNS, GREX_JOINS } from './core';
 
 // Registrants (who registered a hybrid with the RHS) and originators (who
@@ -16,19 +16,33 @@ export type PersonMatch = {
   originated: number;
 };
 
-// Names containing `q`, compared as core compares names (core.norm: case,
-// accents and apostrophes don't matter), busiest first.
+// A name's words as core.search() indexes them (node_to_tsvector_idx):
+// normalized by core.norm (case, accents, apostrophes), dots as spaces.
+const words = (column: string) =>
+  `to_tsvector('simple', core.norm(translate(${column}, '.', ' ')))`;
+const BOTH_NAMES = `coalesce(n.registrant_name, '') || ' ' || coalesce(n.originator_name, '')`;
+
+// Names with a word starting with each word of `q` ("lines" finds "Lines"
+// and "R. Lines", not "Goldlines"), busiest first. The first condition is
+// the one core.search() uses for people, so it runs on that index (5 ms,
+// where a contains match scanned the table in 1.7 s); the other two say
+// which of the record's names matched.
 export const searchPeople = async (
   q: string,
   limit: number,
 ): Promise<PersonMatch[]> =>
-  (await queryOrThrow(
-    `WITH names AS (
-       SELECT n.registrant_name AS name, 1 AS r, 0 AS o FROM core.node n
-       WHERE n.source = 'rhs' AND core.norm(n.registrant_name) LIKE '%' || core.norm($1) || '%'
+  (await queryLimited(
+    `WITH query AS MATERIALIZED (
+       SELECT core.prefix_query(core.norm(translate($1, '.', ' '))) AS prefixes
+     ), hits AS (
+       SELECT n.registrant_name, n.originator_name FROM core.node n, query
+       WHERE n.source = 'rhs' AND ${words(BOTH_NAMES)} @@ query.prefixes
+     ), names AS (
+       SELECT registrant_name AS name, 1 AS r, 0 AS o FROM hits, query
+       WHERE ${words("coalesce(registrant_name, '')")} @@ query.prefixes
        UNION ALL
-       SELECT n.originator_name, 0, 1 FROM core.node n
-       WHERE n.source = 'rhs' AND core.norm(n.originator_name) LIKE '%' || core.norm($1) || '%'
+       SELECT originator_name, 0, 1 FROM hits, query
+       WHERE ${words("coalesce(originator_name, '')")} @@ query.prefixes
      )
      SELECT name, sum(r)::int AS registered, sum(o)::int AS originated
      FROM names
@@ -65,7 +79,7 @@ export async function queryPerson(
   { recentLimit }: { recentLimit: number },
 ): Promise<PersonProfile | null> {
   const [[summary], genera, decades, parents, recent] = await Promise.all([
-    queryOrThrow(
+    queryLimited(
       `WITH mine AS (${MINE})
        SELECT
          count(*) FILTER (WHERE registrant_name = $1)::int AS registered,
@@ -78,20 +92,20 @@ export async function queryPerson(
        FROM mine`,
       [name],
     ),
-    queryOrThrow(
+    queryLimited(
       `WITH mine AS (${MINE})
        SELECT genus, count(*)::int AS count FROM mine
        GROUP BY genus ORDER BY count DESC, genus LIMIT 15`,
       [name],
     ),
-    queryOrThrow(
+    queryLimited(
       `WITH mine AS (${MINE})
        SELECT (extract(decade FROM registered_on) * 10)::int AS decade, count(*)::int AS count
        FROM mine WHERE registered_on IS NOT NULL
        GROUP BY decade ORDER BY decade`,
       [name],
     ),
-    queryOrThrow(
+    queryLimited(
       `WITH mine AS (${MINE})
        SELECT p.id, p.genus || ' ' || p.epithet AS name, p.kind, count(*)::int AS count
        FROM mine JOIN core.edge e ON e.child_id = mine.id JOIN core.node p ON p.id = e.parent_id
@@ -100,7 +114,7 @@ export async function queryPerson(
        ORDER BY count DESC, name LIMIT 10`,
       [name],
     ),
-    queryOrThrow(
+    queryLimited(
       `WITH page AS (
          SELECT n.id FROM core.node n
          WHERE n.source = 'rhs' AND (n.registrant_name = $1 OR n.originator_name = $1)

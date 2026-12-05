@@ -198,9 +198,14 @@ export const limit = (def: number, max: number): JsonSchema => ({
   description: `Maximum results to return (1–${max}, default ${def}).`,
 });
 
+// How deep a list can be paged. Answering a question never needs more; only
+// copying the whole register does, and the tools aren't for that.
+export const MAX_OFFSET = 1000;
+
 export const OFFSET: JsonSchema = {
   type: 'integer',
   minimum: 0,
+  maximum: MAX_OFFSET,
   default: 0,
-  description: 'Results to skip, for paging. Use the returned next_offset.',
+  description: `Results to skip, for paging (at most ${MAX_OFFSET}). Use the returned next_offset; narrow the filters to reach results beyond it.`,
 };

@@ -1,8 +1,8 @@
 import { ABBR_TO_GENUS, GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
-import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 import { capitalize } from 'lib/utils';
 
+import { queryLimited } from './limited';
 import { GREX_COLUMNS, GREX_JOINS, IS_REGISTRATION } from './core';
 
 // Turns "paph", "Paph." or "PAPHIOPEDILUM" into "Paphiopedilum". Unknown
@@ -29,7 +29,7 @@ export async function queryGenera(
   q: string | undefined,
   limit: number,
 ): Promise<{ total: number; genera: GenusCount[] }> {
-  const rows = (await queryOrThrow(
+  const rows = (await queryLimited(
     `SELECT n.genus,
        count(*)::int AS orchids,
        count(*) FILTER (WHERE n.kind = 'species')::int AS species,
@@ -73,7 +73,7 @@ export type GenusProfile = {
 
 export async function queryGenus(genus: string): Promise<GenusProfile | null> {
   const [[summary], registrants, parents, decades, recent] = await Promise.all([
-    queryOrThrow(
+    queryLimited(
       `SELECT
          count(*)::int AS orchids,
          coalesce((SELECT json_object_agg(kind, c) FROM (
@@ -86,7 +86,7 @@ export async function queryGenus(genus: string): Promise<GenusProfile | null> {
        FROM core.node n WHERE n.genus = $1`,
       [genus],
     ),
-    queryOrThrow(
+    queryLimited(
       `SELECT n.registrant_name AS name, count(*)::int AS count
        FROM core.node n
        WHERE n.genus = $1 AND ${IS_REGISTRATION}
@@ -95,7 +95,7 @@ export async function queryGenus(genus: string): Promise<GenusProfile | null> {
        GROUP BY n.registrant_name ORDER BY count DESC, name LIMIT 10`,
       [genus],
     ),
-    queryOrThrow(
+    queryLimited(
       `SELECT p.id, p.genus || ' ' || p.epithet AS name, p.kind,
          count(*) FILTER (WHERE e.role = 'seed')::int AS as_seed,
          count(*) FILTER (WHERE e.role = 'pollen')::int AS as_pollen
@@ -105,13 +105,13 @@ export async function queryGenus(genus: string): Promise<GenusProfile | null> {
        ORDER BY count(*) DESC, name LIMIT 15`,
       [genus],
     ),
-    queryOrThrow(
+    queryLimited(
       `SELECT (extract(decade FROM n.registered_on) * 10)::int AS decade, count(*)::int AS count
        FROM core.node n WHERE n.genus = $1 AND ${IS_REGISTRATION}
        GROUP BY decade ORDER BY decade`,
       [genus],
     ),
-    queryOrThrow(
+    queryLimited(
       `WITH page AS (
          SELECT n.id FROM core.node n WHERE n.genus = $1 AND ${IS_REGISTRATION}
          ORDER BY n.registered_on DESC, length(n.id) DESC, n.id DESC LIMIT 5

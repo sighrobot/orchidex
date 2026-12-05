@@ -1,12 +1,14 @@
-import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 
+import { queryLimited } from './limited';
 import { GREX_COLUMNS, GREX_JOINS } from './core';
 
 // Ancestry and progeny for the MCP tools, from core.ancestry() and
 // core.progeny(). Every input is a $n parameter.
 
-export const MAX_PROGENY_GENERATIONS = 10;
+// Five generations of Phal. aphrodite, the most bred-from orchid, are 6,500
+// descendants in 27 ms; ten are 35,500 in 690 ms.
+export const MAX_PROGENY_GENERATIONS = 5;
 
 export type AncestorRow = Grex & {
   // Fewest generations back this ancestor appears (1 = parent).
@@ -21,7 +23,7 @@ export type AncestorRow = Grex & {
 // Every ancestor of `id`, nearest first, then by share. Placeholder parents
 // (genus 'na') are left out, so their share counts as unresolved.
 export const queryAncestry = async (id: string): Promise<AncestorRow[]> =>
-  (await queryOrThrow(
+  (await queryLimited(
     `SELECT ${GREX_COLUMNS}, a.depth, a.contribution,
        NOT EXISTS (SELECT 1 FROM core.edge e WHERE e.child_id = n.id) AS is_founder
      FROM core.ancestry($1) a
@@ -71,7 +73,7 @@ export async function queryProgeny(
     FROM core.progeny($1, $2) p`;
 
   const [rows, gens] = await Promise.all([
-    queryOrThrow(
+    queryLimited(
       `WITH d AS (${descendants}), page AS (
          SELECT d.id, d.generation,
            row_number() OVER (ORDER BY d.generation, ${PROGENY_ORDER[sort]}, n.id COLLATE "C") AS ord
@@ -84,7 +86,7 @@ export async function queryProgeny(
        ORDER BY page.ord`,
       [id, generations, limit, offset],
     ),
-    queryOrThrow(
+    queryLimited(
       `WITH d AS (${descendants})
        SELECT generation, count(*)::int AS count FROM d GROUP BY generation ORDER BY generation`,
       [id, generations],
@@ -110,7 +112,7 @@ export type LineageCounts = {
 
 // The lineage numbers core.node keeps for each orchid.
 export async function queryLineageCounts(id: string): Promise<LineageCounts> {
-  const [row] = (await queryOrThrow(
+  const [row] = (await queryLimited(
     `SELECT coalesce(child_count, 0) AS child_count,
        coalesce(descendant_count, 0) AS descendant_count, descendant_depth,
        coalesce(ancestor_count, 0) AS ancestor_count,
