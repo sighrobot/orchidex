@@ -30,6 +30,8 @@ export const Parentage = ({
     pollen_parent_id,
     pollen_parent_genus,
     pollen_parent_epithet,
+    seed_parent_kind,
+    pollen_parent_kind,
   } = grex;
 
   return (
@@ -45,6 +47,7 @@ export const Parentage = ({
               id: seed_parent_id,
               genus: seed_parent_genus,
               epithet: seed_parent_epithet,
+              kind: seed_parent_kind,
               ...seedParent,
             }}
           />
@@ -63,6 +66,7 @@ export const Parentage = ({
               id: pollen_parent_id,
               genus: pollen_parent_genus,
               epithet: pollen_parent_epithet,
+              kind: pollen_parent_kind,
               ...pollenParent,
             }}
           />

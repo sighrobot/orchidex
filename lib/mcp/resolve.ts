@@ -1,37 +1,33 @@
-import { queryGrexById } from 'lib/queries/grex';
 import { resolveGenusName } from 'lib/queries/genera';
+import { queryGrexById, queryGrexByName } from 'lib/queries/grex';
 import { searchRegistry } from 'lib/queries/search';
 import { Grex } from 'lib/types';
 
 import { toSummary } from './format';
 import { ToolError } from './tool';
 
-// Turns an orchid reference (an id, or "Genus epithet") into one registry
-// record. When a name is ambiguous or misspelled, the error lists candidates
-// so the agent can retry with an id.
+// Turns an orchid reference into one core.node row: a node id (K… for WCVP
+// species, digits for RHS records; old RHS species ids resolve to their K
+// node), or "Genus epithet" compared by core.name_key (case, accents, rank
+// words and × don't matter). When nothing matches exactly, the error lists
+// candidates so the agent can retry with an id.
 
-const ID = /^\d+$/;
+const ID = /^k?\d+$/i;
 
 export async function resolveOrchid(ref: string): Promise<Grex> {
   const trimmed = ref.trim();
 
   if (ID.test(trimmed)) {
-    const [grex] = await queryGrexById(trimmed);
-    if (!grex) throw new ToolError(`No orchid has id ${trimmed}.`);
+    const id = trimmed.toUpperCase();
+    const [grex] = await queryGrexById(id);
+    if (!grex) throw new ToolError(`No orchid has id ${id}.`);
     return grex;
   }
 
   const [first, ...rest] = trimmed.split(/\s+/);
-  const epithet = rest.join(' ');
-
-  if (epithet) {
-    const genus = resolveGenusName(first);
-    const { results } = await searchRegistry(
-      { genus: `"${genus}"`, epithet: `"${epithet}"` },
-      { limit: 10 },
-    );
-    if (results.length === 1) return results[0];
-    if (results.length > 1) throw ambiguous(trimmed, results);
+  if (rest.length) {
+    const grex = await queryGrexByName(resolveGenusName(first), rest.join(' '));
+    if (grex) return grex;
   }
 
   // Nothing exact: offer the closest text matches.
@@ -41,19 +37,15 @@ export async function resolveOrchid(ref: string): Promise<Grex> {
       `No orchid matches "${trimmed}". Try search_orchids with part of the name.`,
     );
   }
-  throw ambiguous(trimmed, results, 'No exact match for');
-}
-
-function ambiguous(ref: string, matches: Grex[], lead = 'Several orchids match') {
-  const list = matches
+  const list = results
     .map((g) => {
       const s = toSummary(g);
-      return `- ${s.name} (id ${s.id}, ${s.kind}${
+      return `- ${s.name} (id ${s.id}, ${s.kind ?? 'unknown kind'}${
         s.parentage ? `, ${s.parentage}` : ''
       })`;
     })
     .join('\n');
-  return new ToolError(
-    `${lead} "${ref}". Call again with one of these ids:\n${list}`,
+  throw new ToolError(
+    `No exact match for "${trimmed}". Call again with one of these ids:\n${list}`,
   );
 }

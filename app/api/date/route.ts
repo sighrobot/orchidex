@@ -1,6 +1,9 @@
-import { ID_FIELDS, SEARCH_FIELDS } from 'lib/constants';
 import { NextRequest, NextResponse } from 'next/server';
+
+import { GREX_COLUMNS, GREX_JOINS, IS_REGISTRATION } from 'lib/queries/core';
 import { query } from 'lib/storage/pg';
+
+const MAX_LIMIT = 1000;
 
 export async function GET(req: NextRequest) {
   const { limit, genus, latest } = Object.fromEntries(req.nextUrl.searchParams);
@@ -9,34 +12,30 @@ export async function GET(req: NextRequest) {
   // registry (not necessarily today), in name order.
   if (latest) {
     const json = await query(
-      `SELECT ${ID_FIELDS.join(', ')}, ${SEARCH_FIELDS.join(', ')}
-       FROM rhs
-       WHERE epithet != '' AND date_of_registration = (
-         SELECT max(date_of_registration) FROM rhs
-         WHERE epithet != '' AND date_of_registration != ''
+      `SELECT ${GREX_COLUMNS}
+       FROM core.node n ${GREX_JOINS}
+       WHERE ${IS_REGISTRATION} AND n.registered_on = (
+         SELECT max(n.registered_on) FROM core.node n WHERE ${IS_REGISTRATION}
        )
-       ORDER BY genus, epithet`
+       ORDER BY n.genus, n.epithet`
     );
     return NextResponse.json(json, { status: 200 });
   }
 
-  let expr = `SELECT ${ID_FIELDS.join(', ')}, ${SEARCH_FIELDS.join(
-    ', '
-  )} FROM rhs WHERE epithet != '' AND `;
-
+  let expr = `SELECT ${GREX_COLUMNS} FROM core.node n ${GREX_JOINS} WHERE ${IS_REGISTRATION} AND `;
+  const values: unknown[] = [];
   if (genus) {
-    expr += `lower(genus) = '${genus}' AND `;
+    values.push(genus);
+    expr += `lower(n.genus) = $${values.length} AND `;
   }
+  // RHS ids are numbers given out in order, so among one day's registrations
+  // the longest, then greatest, id is the newest.
+  expr += `true ORDER BY n.registered_on DESC, length(n.id) DESC, n.id DESC`;
+  const n = parseInt(limit, 10);
+  values.push(Number.isFinite(n) ? Math.min(MAX_LIMIT, Math.max(1, n)) : 100);
+  expr += ` LIMIT $${values.length}`;
 
-  expr += `date_of_registration != '' ORDER BY date_of_registration DESC, id::int DESC`;
-
-  if (limit) {
-    expr += ` LIMIT ${limit}`;
-  } else {
-    expr += ' LIMIT 100';
-  }
-
-  const json = await query(expr);
+  const json = await query(expr, values);
 
   let last7Days = json;
 

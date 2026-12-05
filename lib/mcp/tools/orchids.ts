@@ -1,7 +1,7 @@
 import { ABBR_TO_GENUS, GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
-import { resolveGenusName, queryWcvpTaxon } from 'lib/queries/genera';
-import { queryGrexById } from 'lib/queries/grex';
-import { queryChildCount, queryCross } from 'lib/queries/lineage';
+import { resolveGenusName } from 'lib/queries/genera';
+import { queryGrexById, queryGrexChild } from 'lib/queries/grex';
+import { queryLineageCounts } from 'lib/queries/lineage';
 import { searchRegistry } from 'lib/queries/search';
 import { SearchParams } from 'lib/search/params';
 import { capitalize } from 'lib/utils';
@@ -26,7 +26,7 @@ const KINDS = ['species', 'hybrid', 'primary', 'complex', 'natural'] as const;
 export const searchOrchids = defineTool({
   name: 'search_orchids',
   title: 'Search orchids',
-  description: `Search the RHS orchid register (species and registered hybrids) by name, parentage, people, type and registration date. All filters combine with AND. Text filters match anywhere in the field, case- and accent-insensitive; wrap a value in double quotes for an exact match (e.g. genus: "\\"Phalaenopsis\\""). Use this to find candidates, then get_orchid, get_ancestry or get_progeny with an id. Returns { total, results, next_offset }.`,
+  description: `Search every orchid Orchidex knows (WCVP species and RHS-registered hybrids) by name, parentage, people, type and registration date. All filters combine with AND. Text filters match anywhere in the field, case- and accent-insensitive; wrap a value in double quotes for an exact match (e.g. genus: "\\"Phalaenopsis\\""). Use this to find candidates, then get_orchid, get_ancestry or get_progeny with an id. Returns { total, results, next_offset }.`,
   inputSchema: {
     properties: {
       query: {
@@ -67,7 +67,7 @@ export const searchOrchids = defineTool({
         type: 'string',
         enum: KINDS,
         description:
-          'species; hybrid (any); primary (both parents species); complex (a parent is a hybrid); natural (natural hybrid).',
+          'species; hybrid (any hybrid); primary (both parents species; includes natural hybrids); complex (a parent is a hybrid); natural (natural hybrid). Hybrids with an unknown parent match only hybrid.',
       },
       intergeneric: {
         type: 'boolean',
@@ -142,7 +142,7 @@ export const getOrchid = defineTool({
   name: 'get_orchid',
   title: 'Get orchid',
   description:
-    'Full record for one orchid species or hybrid: classification, both parents (with their own records), registrant, originator, registration date, how many registered hybrids use it as a parent, and for species the botanical details from the World Checklist of Vascular Plants (author, native range, life form, climate). Accepts an id or a name.',
+    'Full record for one orchid species or hybrid: its kind, both parents (with their own records), registrant, originator, registration date, lineage counts (offspring, all descendants, generations of ancestry and descent), and for WCVP species the botanical details (author, native range, life form, climate). Accepts an id or a name.',
   inputSchema: {
     properties: { orchid: ORCHID_REF },
     required: ['orchid'],
@@ -155,14 +155,14 @@ export const getOrchid = defineTool({
       Boolean,
     ) as string[];
 
-    const [parents, childCount, wcvp] = await Promise.all([
+    const [parents, lineage] = await Promise.all([
       parentIds.length ? queryGrexById(parentIds.join(',')) : [],
-      queryChildCount(grex.id),
-      o.kind === 'species' ? queryWcvpTaxon(o.genus, o.epithet) : null,
+      queryLineageCounts(grex.id),
     ]);
     const byId = new Map(
       parents.map((p) => [p.id, toOrchid(p, baseUrl)] as const),
     );
+    const w = grex.wcvp;
 
     return {
       ...o,
@@ -174,18 +174,26 @@ export const getOrchid = defineTool({
         ...o.pollen_parent,
         record: (o.pollen_parent.id && byId.get(o.pollen_parent.id)) || null,
       },
-      registered_offspring: childCount,
-      taxonomy: wcvp && {
-        accepted_name: wcvp.taxon_name ?? null,
-        rank: wcvp.taxon_rank ?? null,
-        status: wcvp.taxon_status ?? null,
-        author: wcvp.primary_author ?? null,
-        first_published: wcvp.first_published ?? null,
-        native_range: wcvp.geographic_area ?? null,
-        life_form: wcvp.lifeform_description ?? null,
-        climate: wcvp.climate_description ?? null,
-        source: 'World Checklist of Vascular Plants (WCVP), Royal Botanic Gardens, Kew',
+      lineage: {
+        offspring: lineage.child_count,
+        descendants: lineage.descendant_count,
+        // null when its pedigree has a cycle.
+        descendant_generations: lineage.descendant_depth,
+        ancestors: lineage.ancestor_count,
+        ancestor_generations: lineage.ancestor_depth,
       },
+      taxonomy: w
+        ? {
+            wcvp_id: w.plant_name_id,
+            author: w.primary_author,
+            first_published: w.first_published,
+            native_range: w.geographic_area,
+            life_form: w.lifeform_description,
+            climate: w.climate_description,
+            source:
+              'World Checklist of Vascular Plants (WCVP), Royal Botanic Gardens, Kew',
+          }
+        : null,
     };
   },
 });
@@ -207,7 +215,7 @@ export const findCross = defineTool({
       resolveOrchid(parent_a),
       resolveOrchid(parent_b),
     ]);
-    const crosses = await queryCross(a.id, b.id);
+    const crosses = await queryGrexChild(a.id, b.id);
 
     const result: Record<string, unknown> = {
       parent_a: toOrchid(a, baseUrl),
@@ -221,12 +229,12 @@ export const findCross = defineTool({
     };
 
     if (!crosses.length) {
-      const [aCount, bCount] = await Promise.all([
-        queryChildCount(a.id),
-        queryChildCount(b.id),
+      const [aCounts, bCounts] = await Promise.all([
+        queryLineageCounts(a.id),
+        queryLineageCounts(b.id),
       ]);
-      result.parent_a_offspring = aCount;
-      result.parent_b_offspring = bCount;
+      result.parent_a_offspring = aCounts.child_count;
+      result.parent_b_offspring = bCounts.child_count;
     }
 
     return result;

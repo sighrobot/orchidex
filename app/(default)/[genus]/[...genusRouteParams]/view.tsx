@@ -17,7 +17,6 @@ import { Tabs } from 'components/tabs/tabs';
 import { isNaturalHybrid, isSpecies } from 'components/pills/pills';
 import { StatBox, StatCard } from 'components/stat/stat';
 import { Grex as GrexType } from 'lib/types';
-import { useWcvp } from 'lib/hooks/useWcvp';
 import ProgenyList from 'components/progeny-list';
 
 import style from './style.module.scss';
@@ -63,16 +62,11 @@ export default function GrexView({
   const router = useRouter();
   const pathname = usePathname();
   const name = formatName(grex);
-  const { data: wcvp = [] } = useWcvp(grex);
-  const wcvpSpecies =
-    wcvp.length === 1
-      ? wcvp[0]
-      : wcvp.filter((w) => w.taxon_rank === 'Species')[0];
 
   React.useEffect(() => {
     if (!grex.hypothetical && shouldRedirect) {
       const split = pathname?.split('/') ?? [''];
-      if (split.length === 3 || isNaN(parseInt(split[split.length - 1], 10))) {
+      if (split.length === 3 || split[split.length - 1] !== grex.id) {
         router.replace(
           `/${kebabCase(name.long.genus)}/${kebabCase(name.long.epithet)}/${
             grex.id
@@ -107,7 +101,7 @@ export default function GrexView({
             grex={grex}
             seedParent={seedParent}
             pollenParent={pollenParent}
-            wcvp={wcvpSpecies}
+            wcvp={grex.wcvp ?? undefined}
             emphasize={hybridizer}
             hideResources={hybridizer}
           />
@@ -153,10 +147,6 @@ export default function GrexView({
               hidden: grex.hypothetical,
               component: () => <ProgenyList grex={grex} />,
             },
-            // {
-            //   label: `Progeny Map (Alpha)`,
-            //   component: () => <ProgenyMap grex={grex} />,
-            // },
           ]}
         />
       </div>

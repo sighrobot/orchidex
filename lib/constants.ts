@@ -11,29 +11,3 @@ export const APP_URL =
 
 export const CROSS_FIELDS = ['g1', 'e1', 'g2', 'e2'];
 
-export const ID_FIELDS = [
-  'id',
-  'seed_parent_id',
-  'pollen_parent_id',
-  'ipni_id',
-];
-
-export const SEARCH_FIELDS = [
-  'genus',
-  'epithet',
-  'registrant_name',
-  'originator_name',
-  'date_of_registration',
-  'seed_parent_genus',
-  'seed_parent_epithet',
-  'pollen_parent_genus',
-  'pollen_parent_epithet',
-];
-
-export const NORMALIZED_SEARCH_FIELDS = [
-  'epithet',
-  'registrant_name',
-  'originator_name',
-  'seed_parent_epithet',
-  'pollen_parent_epithet',
-];

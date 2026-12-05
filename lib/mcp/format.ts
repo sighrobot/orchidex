@@ -1,25 +1,23 @@
-import { kebabCase } from 'lodash';
-
-import {
-  getDescriptor,
-  isIntergeneric,
-  isNaturalHybrid,
-  isPrimary,
-  isSpecies,
-} from 'lib/classify';
+import { makeHrefGrex } from 'components/link/grex';
+import { makeHrefPeople } from 'components/link/people';
+import { abbreviationFor } from 'lib/queries/genera';
 import { formatName } from 'lib/string';
-import { Grex } from 'lib/types';
+import { Grex, Kind } from 'lib/types';
 
-// The shapes MCP tools return. Raw registry rows use RHS column names and
-// empty strings for missing values; agents get plain names, nulls, a
-// classification and a link to the page on Orchidex.
+// The shapes MCP tools return. Rows come in the UI's `Grex` shape (empty
+// strings for missing text); agents get plain names, nulls, the orchid's kind
+// and a link to its page on Orchidex.
 
-export type OrchidKind = 'species' | 'natural' | 'primary' | 'complex';
+// What each kind means, for descriptions and the tool docs.
+export const KIND_DESCRIPTIONS: Record<Kind, string> = {
+  species: 'a wild species',
+  natural: 'a natural hybrid',
+  primary: 'a primary hybrid (a grex of two species)',
+  complex: 'a complex hybrid (a grex with a hybrid parent)',
+  hybrid: 'a hybrid with an unknown parent',
+};
 
-export type ParentRef = {
-  id: string | null;
-  name: string;
-} | null;
+export type ParentRef = { id: string | null; name: string; kind: Kind | null } | null;
 
 export type Orchid = {
   id: string;
@@ -27,9 +25,7 @@ export type Orchid = {
   abbreviated_name: string;
   genus: string;
   epithet: string;
-  // species; or for hybrids: natural (arose in the wild), primary (both
-  // parents species) or complex (at least one parent is a hybrid).
-  kind: OrchidKind;
+  kind: Kind | null;
   intergeneric: boolean;
   description: string;
   seed_parent: ParentRef;
@@ -37,58 +33,65 @@ export type Orchid = {
   registrant: string | null;
   originator: string | null;
   registered: string | null;
+  // The RHS registration's id, when there is one (WCVP species RHS also
+  // lists have one besides their K id).
+  rhs_id: string | null;
   url: string;
 };
 
 const orNull = (s?: string | null) => (s && s.trim() ? s.trim() : null);
 
-export const orchidPath = (g: Pick<Grex, 'genus' | 'epithet' | 'id'>) => {
-  const { long } = formatName(g);
-  return `/${kebabCase(long.genus)}/${kebabCase(long.epithet)}/${g.id}`;
-};
-
-export const kindOf = (g: Grex): OrchidKind =>
-  isSpecies(g)
-    ? 'species'
-    : isNaturalHybrid(g)
-    ? 'natural'
-    : isPrimary(g)
-    ? 'primary'
-    : 'complex';
-
-const parent = (genus?: string, epithet?: string, id?: string): ParentRef =>
+const parent = (
+  genus?: string,
+  epithet?: string,
+  id?: string,
+  kind?: Kind | null,
+): ParentRef =>
   orNull(epithet)
-    ? { id: orNull(id), name: `${(genus ?? '').trim()} ${epithet!.trim()}` }
+    ? {
+        id: orNull(id),
+        name: `${(genus ?? '').trim()} ${epithet!.trim()}`,
+        kind: kind ?? null,
+      }
     : null;
+
+const describe = (g: Grex) => {
+  const base = (g.kind && KIND_DESCRIPTIONS[g.kind]) || 'an orchid';
+  return g.is_intergeneric && g.kind !== 'species' ? `${base}, intergeneric` : base;
+};
 
 export function toOrchid(g: Grex, baseUrl: string): Orchid {
   const name = formatName(g);
-  const kind = kindOf(g);
-  const hasParents = !!(orNull(g.seed_parent_epithet) && orNull(g.pollen_parent_epithet));
-
   return {
     id: g.id,
     name: name.long.full.trim(),
     abbreviated_name: name.short.full.trim(),
     genus: g.genus?.trim(),
     epithet: g.epithet?.trim(),
-    kind,
-    intergeneric: hasParents && !!isIntergeneric(g),
-    description: kind === 'species' ? 'a species' : getDescriptor(g),
-    seed_parent: parent(g.seed_parent_genus, g.seed_parent_epithet, g.seed_parent_id),
+    kind: g.kind ?? null,
+    intergeneric: !!g.is_intergeneric,
+    description: describe(g),
+    seed_parent: parent(
+      g.seed_parent_genus,
+      g.seed_parent_epithet,
+      g.seed_parent_id,
+      g.seed_parent_kind,
+    ),
     pollen_parent: parent(
       g.pollen_parent_genus,
       g.pollen_parent_epithet,
       g.pollen_parent_id,
+      g.pollen_parent_kind,
     ),
     registrant: orNull(g.registrant_name),
     originator: orNull(g.originator_name),
     registered: orNull(g.date_of_registration),
-    url: `${baseUrl}${orchidPath(g)}`,
+    rhs_id: g.rhs_id ?? null,
+    url: `${baseUrl}${makeHrefGrex(g)}`,
   };
 }
 
-// A shorter form for long lists: drops what's derivable or rarely needed.
+// A shorter form for long lists.
 export type OrchidSummary = Pick<
   Orchid,
   'id' | 'name' | 'kind' | 'registrant' | 'registered'
@@ -108,6 +111,19 @@ export function toSummary(g: Grex): OrchidSummary {
     registered: o.registered,
   };
 }
+
+export const personUrl = (baseUrl: string, name: string) =>
+  `${baseUrl}${makeHrefPeople({ registrant_name: name }, 'registrant')}`;
+
+// Genus pages exist only for genera with an RHS abbreviation (as the
+// sitemap lists them); every genus has a parentage chart.
+export const genusUrls = (baseUrl: string, genus: string) => {
+  const slug = encodeURIComponent(genus.toLowerCase());
+  return {
+    url: abbreviationFor(genus) ? `${baseUrl}/${slug}` : null,
+    parentage_chart_url: `${baseUrl}/learn/parentage/${slug}`,
+  };
+};
 
 // Paging fields every list result carries.
 export const page = (total: number, offset: number, returned: number) => ({

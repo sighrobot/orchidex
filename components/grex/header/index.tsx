@@ -9,23 +9,13 @@ import { isSpecies, Pills } from 'components/pills/pills';
 import { Resources } from 'components/resources/resources';
 
 import styles from './style.module.scss';
-import type { Grex } from 'lib/types';
-
-// The subset of a WCVP row the header shows for species.
-type WcvpSpecies = {
-  plant_name_id?: string;
-  lifeform_description?: string;
-  climate_description?: string;
-  geographic_area?: string;
-  primary_author?: string;
-  first_published?: string;
-};
+import type { Grex, WcvpDetails } from 'lib/types';
 
 type GrexHeaderProps = {
   grex: Grex;
   seedParent?: Grex;
   pollenParent?: Grex;
-  wcvp?: WcvpSpecies;
+  wcvp?: WcvpDetails;
   // Tints the header, used when the hybridizer finds an existing grex.
   emphasize?: boolean;
   hideResources?: boolean;

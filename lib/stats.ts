@@ -14,99 +14,72 @@
 
 // This was the only registered hybrid of <year>
 
+import { IS_REGISTRATION } from './queries/core';
 import { Grex, Stat } from './types';
 import { capitalize } from './utils';
 
-const escape = (s) => s.replace(/'/g, "''");
+// `grex` comes from the request body, so every value taken from it is a
+// query parameter. Each query names the values it uses, in $1, $2… order.
+type StatValue = 'registrant' | 'genus' | 'year';
 
-export const getStatSql = ({ stat, grex }: { stat: Stat; grex: Grex }) => {
-  const escaped = escape(grex.registrant_name);
+export const getStatQuery = ({
+  stat,
+  grex,
+}: {
+  stat: Stat;
+  grex: Grex;
+}): { sql: string; values: string[] } | null => {
+  const found = statSql(stat);
+  if (!found) return null;
 
+  const value: Record<StatValue, string> = {
+    registrant: String(grex?.registrant_name ?? ''),
+    genus: String(grex?.genus ?? ''),
+    year: String(grex?.date_of_registration ?? '').slice(0, 4),
+  };
+  const [sql, uses] = found;
+  return { sql, values: uses.map((u) => value[u]) };
+};
+
+// The registrants (or originators) of the seed (or pollen) parents of the
+// hybrids someone registered or originated, most frequent first. Parents
+// are the nodes core.edge resolved, so a homonym isn't counted twice.
+const parentPeople = (role: 'seed' | 'pollen', who: 'registrant_name' | 'originator_name') => `
+  SELECT p.${who} r2, count(*)::int c
+  FROM core.node n
+  JOIN core.edge e ON e.child_id = n.id AND e.role = '${role}'
+  JOIN core.node p ON p.id = e.parent_id
+  WHERE n.source = 'rhs' AND (n.registrant_name = $1 OR n.originator_name = $1)
+    AND coalesce(p.${who}, '') <> ''
+    AND p.${who} NOT LIKE 'This is a natural hybrid%'
+  GROUP BY r2 ORDER BY c DESC, r2 LIMIT 5`;
+
+const statSql = (stat: Stat): [string, StatValue[]] | null => {
   switch (stat) {
+    // The share of someone's registrations in this genus.
     case 'registrant_genus_pct':
-      return `
-        SELECT
-            (CAST(count(*) AS FLOAT) / (SELECT count(*) FROM rhs WHERE registrant_name = '${escaped}' AND epithet != '') ) as pct
-        FROM rhs
-        WHERE genus = '${grex.genus}' AND epithet != ''
-        AND registrant_name = '${escaped}'
-      `;
+      return [`
+        SELECT count(*) FILTER (WHERE n.genus = $2)::float / nullif(count(*), 0) AS pct
+        FROM core.node n
+        WHERE ${IS_REGISTRATION} AND n.registrant_name = $1
+      `, ['registrant', 'genus']];
     case 'seed_parent_registrants':
-      return `SELECT 
-      rhs2.registrant_name r2,
-      COUNT(*)::INT c
-    FROM 
-      rhs rhs1
-      JOIN rhs rhs2 
-        ON rhs1.seed_parent_genus = rhs2.genus 
-        AND rhs1.seed_parent_epithet = rhs2.epithet 
-        AND rhs2.registrant_name != ''
-        AND rhs2.registrant_name not like 'This is a natural hybrid%'
-    WHERE  rhs1.registrant_name = '${escaped}' OR rhs1.originator_name = '${escaped}'
-    GROUP BY 
-    rhs2.registrant_name ORDER BY c DESC, r2 LIMIT 5;
-    `;
+      return [parentPeople('seed', 'registrant_name'), ['registrant']];
     case 'pollen_parent_registrants':
-      return `SELECT
-          rhs2.registrant_name r2,
-          COUNT(*)::INT c
-        FROM
-          rhs rhs1
-          JOIN rhs rhs2
-            ON rhs1.pollen_parent_genus = rhs2.genus
-            AND rhs1.pollen_parent_epithet = rhs2.epithet
-            AND rhs2.registrant_name != ''
-            AND rhs2.registrant_name not like 'This is a natural hybrid%'
-        WHERE rhs1.registrant_name = '${escaped}' OR rhs1.originator_name = '${escaped}'
-        GROUP BY
-        rhs2.registrant_name ORDER BY c DESC, r2 LIMIT 5;
-        `;
+      return [parentPeople('pollen', 'registrant_name'), ['registrant']];
     case 'seed_parent_originators':
-      return `SELECT
-          rhs2.originator_name r2,
-          COUNT(*)::INT c
-        FROM
-          rhs rhs1
-          JOIN rhs rhs2
-            ON rhs1.seed_parent_genus = rhs2.genus
-            AND rhs1.seed_parent_epithet = rhs2.epithet
-            AND rhs2.originator_name != ''
-            AND rhs2.originator_name not like 'This is a natural hybrid%'
-        WHERE rhs1.registrant_name = '${escaped}' OR rhs1.originator_name = '${escaped}'
-        GROUP BY
-        rhs2.originator_name ORDER BY c DESC, r2 LIMIT 5;
-        `;
+      return [parentPeople('seed', 'originator_name'), ['registrant']];
     case 'pollen_parent_originators':
-      return `SELECT
-            rhs2.originator_name r2,
-            COUNT(*)::INT c
-          FROM
-            rhs rhs1
-            JOIN rhs rhs2
-              ON rhs1.pollen_parent_genus = rhs2.genus
-              AND rhs1.pollen_parent_epithet = rhs2.epithet
-              AND rhs2.originator_name != ''
-              AND rhs2.originator_name not like 'This is a natural hybrid%'
-          WHERE rhs1.registrant_name = '${escaped}' OR rhs1.originator_name = '${escaped}'
-          GROUP BY
-          rhs2.originator_name order by c desc, r2 LIMIT 5;
-          `;
+      return [parentPeople('pollen', 'originator_name'), ['registrant']];
+    // The share of a year's registrations in this genus.
     case 'year_genus_pct':
-      return `SELECT
-          (CAST(count(*) AS FLOAT) / (SELECT count(*)::INT FROM rhs WHERE substr(date_of_registration, 0, 5) = '${grex.date_of_registration.slice(
-            0,
-            4
-          )}') ) as pct
-      FROM rhs
-      WHERE genus = '${
-        grex.genus
-      }' AND epithet != '' AND substr(date_of_registration, 0, 5) = '${grex.date_of_registration.slice(
-        0,
-        4
-      )}'
-    `;
+      return [`
+        SELECT count(*) FILTER (WHERE n.genus = $1)::float / nullif(count(*), 0) AS pct
+        FROM core.node n
+        WHERE ${IS_REGISTRATION} AND to_char(n.registered_on, 'YYYY') = $2
+      `, ['genus', 'year']];
     default:
-      return '';
+      return null;
   }
 };
 

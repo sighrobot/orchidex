@@ -3,7 +3,8 @@
 
 // Record types form a small hierarchy:
 //   type: species or hybrid
-//     origin (hybrids only): primary (both parents species) or complex.
+//     origin (hybrids only): primary (both parents species) or complex. A
+//       hybrid with an unknown parent is neither.
 //       natural (primaries only): arose in the wild. Every natural hybrid
 //         is primary, but not every primary is natural.
 //     intergeneric (hybrids only): parents from different genera. Combines

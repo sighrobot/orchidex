@@ -1,27 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
+
+import { IS_REGISTRATION } from 'lib/queries/core';
 import { query } from 'lib/storage/pg';
 
-const select =
-  'SELECT SUBSTR(date_of_registration, 0, 5) d, COUNT(*) c FROM rhs WHERE';
-const aggr = ['GROUP BY d', 'ORDER BY d'];
-
+// Registrations per year, in a genus if given.
 export async function GET(req: NextRequest) {
   const { genus } = Object.fromEntries(req.nextUrl.searchParams);
-
   const where = [
-    "genus != 'na'",
-    "epithet != ''",
-    "date_of_registration != ''",
-    "registrant_name != ''",
+    IS_REGISTRATION,
+    `n.genus <> 'na'`,
+    `coalesce(n.registrant_name, '') <> ''`,
   ];
+  const values: string[] = [];
 
   if (genus) {
-    where.push(`lower(genus) = '${genus}'`);
+    values.push(genus);
+    where.push(`lower(n.genus) = lower($1)`);
   }
 
-  const sql = `${select} ${where.join(' AND ')} ${aggr.join(' ')}`;
-
-  const json = await query(sql);
+  const json = await query(
+    `SELECT to_char(n.registered_on, 'YYYY') d, count(*) c
+     FROM core.node n
+     WHERE ${where.join(' AND ')}
+     GROUP BY d ORDER BY d`,
+    values,
+  );
 
   return NextResponse.json(json, { status: 200 });
 }

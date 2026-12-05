@@ -30,9 +30,11 @@ const SERVER_INFO = {
 
 const INSTRUCTIONS = `${APP_DESCRIPTION}
 
-Data: the Royal Horticultural Society (RHS) International Orchid Register (every registered orchid hybrid, or grex, plus the species used as parents) and the World Checklist of Vascular Plants for species taxonomy.
+Data: every wild orchid species in the World Checklist of Vascular Plants (WCVP, Royal Botanic Gardens, Kew) and every hybrid in the Royal Horticultural Society (RHS) International Orchid Register, linked into one family tree. WCVP decides what is a species; the RHS decides hybrids.
 
-Orchids are referenced by id or by "Genus epithet" name; RHS genus abbreviations ("Paph.", "Phal.", "Blc.") work anywhere a genus is expected. Species epithets are lowercase (Phalaenopsis amabilis); grex epithets are capitalized (Paphiopedilum Maudiae).
+Every orchid has a kind: species, natural (natural hybrid), primary (a grex of two species), complex (a grex with a hybrid parent) or hybrid (a grex with an unknown parent).
+
+Orchids are referenced by id (K… for WCVP species, digits for RHS registrations; old RHS species ids still work) or by "Genus epithet" name; RHS genus abbreviations ("Paph.", "Phal.", "Blc.") work anywhere a genus is expected.
 
 Typical flows:
 - Identify an orchid: search_orchids → get_orchid.

@@ -4,9 +4,8 @@ import { capitalize } from 'lib/utils';
 export type ParentageData = {
   // Capitalized, as registered.
   genus: string;
-  // Every orchid in the genus: those registered, those named as a parent,
-  // and the accepted species in WCVP. Sorted by progeny, most first, then by
-  // name.
+  // Every orchid in the genus: those registered and the accepted species in
+  // WCVP. Sorted by progeny, most first, then by name.
   names: string[];
   // How many registered hybrids name each orchid as seed or pollen parent,
   // parallel to `names`.
@@ -14,44 +13,30 @@ export type ParentageData = {
   pollen: number[];
 };
 
-// One pass over the registry for the genus: each orchid with how often it's
-// the seed or pollen parent, including the ones never used (0 and 0).
-const RHS_SQL = `
-  WITH uses AS (
-    SELECT seed_parent_epithet e, 1 s, 0 p FROM rhs WHERE seed_parent_genus = $1
-    UNION ALL
-    SELECT pollen_parent_epithet, 0, 1 FROM rhs WHERE pollen_parent_genus = $1
-    UNION ALL
-    SELECT epithet, 0, 0 FROM rhs WHERE genus = $1
-  )
-  SELECT e, SUM(s)::int s, SUM(p)::int p
-  FROM uses
-  WHERE e IS NOT NULL AND e != ''
-  GROUP BY e
-`;
-
-// Accepted species, which may never have been registered or used.
-const WCVP_SQL = `
-  SELECT taxon_name n
-  FROM wcvp
-  WHERE genus = $1 AND taxon_rank = 'Species' AND taxon_status = 'Accepted'
+// Each orchid in the genus with how many hybrids have it as seed or pollen
+// parent (core.edge), including the ones never used (0 and 0). Infraspecific
+// WCVP taxa only when used, as accepted species are always listed. Orchids
+// sharing a name are counted together.
+const SQL = `
+  SELECT n.epithet e,
+    count(e.child_id) FILTER (WHERE e.role = 'seed')::int s,
+    count(e.child_id) FILTER (WHERE e.role = 'pollen')::int p
+  FROM core.node n
+  LEFT JOIN core.edge e ON e.parent_id = n.id
+  WHERE n.genus = $1 AND (n.source = 'rhs' OR n.rank = 'Species' OR n.child_count > 0)
+  GROUP BY n.epithet
 `;
 
 export async function fetchParentage(rawGenus: string): Promise<ParentageData> {
   const genus = capitalize(rawGenus.trim().toLowerCase());
-  const [rows, species] = (await Promise.all([
-    queryOrThrow(RHS_SQL, [genus]),
-    queryOrThrow(WCVP_SQL, [genus]),
-  ])) as unknown as [{ e: string; s: number; p: number }[], { n: string }[]];
+  const rows = (await queryOrThrow(SQL, [genus])) as unknown as {
+    e: string;
+    s: number;
+    p: number;
+  }[];
 
   const byName = new Map<string, { s: number; p: number }>();
   for (const r of rows) byName.set(r.e, { s: Number(r.s), p: Number(r.p) });
-
-  const prefix = `${genus} `;
-  for (const { n } of species) {
-    const name = n.startsWith(prefix) ? n.slice(prefix.length).trim() : '';
-    if (name && !byName.has(name)) byName.set(name, { s: 0, p: 0 });
-  }
 
   const sorted = Array.from(byName).sort(
     ([a, x], [b, y]) => y.s + y.p - (x.s + x.p) || a.localeCompare(b),

@@ -177,7 +177,7 @@ export const ORCHID_REF: JsonSchema = {
   minLength: 1,
   maxLength: 200,
   description:
-    'An orchid: its Orchidex/RHS id (e.g. "12345"), or its name as "Genus epithet". Genus abbreviations work ("Paph. Maudiae", "Phal amabilis"). Names are case- and accent-insensitive.',
+    'An orchid: its id (e.g. "K147020" for a WCVP species, "52218" for an RHS registration), or its name as "Genus epithet". Genus abbreviations work ("Paph. Maudiae", "Phal amabilis"). Names are case- and accent-insensitive.',
 };
 
 export const DATE: JsonSchema = {

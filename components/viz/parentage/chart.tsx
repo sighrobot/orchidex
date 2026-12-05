@@ -58,8 +58,8 @@ const LEVELS = 48;
 const FADE = { light: 0.75, dark: 0.7 };
 const SLIDER_STEPS = 200;
 
-// Parent epithets only expose a name, so species are told apart the same way
-// `isSpecies` does for a full grex: a lowercase, non-numeric first character.
+// Parent epithets only expose a name, so species are told apart by spelling:
+// a lowercase, non-numeric first character.
 const isSpeciesName = (name: string) =>
   !!name &&
   name[0].toLowerCase() === name[0] &&

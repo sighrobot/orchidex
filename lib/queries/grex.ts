@@ -1,8 +1,10 @@
-import { ID_FIELDS, SEARCH_FIELDS } from 'lib/constants';
-import { query } from 'lib/storage/pg';
+import { queryOrThrow } from 'lib/storage/pg';
 import { Grex } from 'lib/types';
 
-const FIELDS = [...ID_FIELDS, ...SEARCH_FIELDS].join(', ');
+import { GREX_COLUMNS, GREX_JOINS, WCVP_DETAILS } from './core';
+
+// These throw on a database error rather than returning nothing, so a cached
+// page keeps its last good copy instead of caching a 404.
 
 // Ids arrive straight from URLs, so they're passed as a query parameter,
 // never pasted into the SQL.
@@ -12,15 +14,48 @@ const toIds = (ids: string) =>
     .map((id) => id.trim())
     .filter(Boolean);
 
-// One or more orchids by id; `id` may be a comma-separated list.
+// By node id, or by an RHS record id: an RHS species now belongs to its WCVP
+// taxon (K…), so old links to the RHS record still find it.
 export const queryGrexById = (id: string): Promise<Grex[]> =>
-  query(`SELECT ${FIELDS} FROM rhs WHERE id = ANY($1::text[])`, [toIds(id)]);
-
-// The registered cross of `s` and `p`, in either direction.
-export const queryGrexChild = (s: string, p: string): Promise<Grex[]> => {
-  const ids = toIds(`${s},${p}`);
-  return query(
-    `SELECT ${FIELDS} FROM rhs WHERE seed_parent_id = ANY($1::text[]) AND pollen_parent_id = ANY($1::text[])`,
-    [ids],
+  queryOrThrow(
+    `SELECT ${GREX_COLUMNS}, ${WCVP_DETAILS}
+     FROM core.node n ${GREX_JOINS}
+     WHERE n.id IN (
+       SELECT k.node_id FROM core.names k
+       WHERE k.node_id = ANY($1::text[]) OR (k.source = 'rhs' AND k.source_id = ANY($1::text[]))
+     )`,
+    [toIds(id)],
   );
+
+// By name, as a URL without an id gives it. Names are compared by their
+// core.name_key (case, accents, rank words and × don't matter). Where a name
+// means several orchids, the one whose own name it is comes first.
+export const queryGrexByName = async (
+  genus: string,
+  epithet: string,
+): Promise<Grex | undefined> => {
+  const [grex] = await queryOrThrow(
+    `SELECT ${GREX_COLUMNS}, ${WCVP_DETAILS}
+     FROM core.node n ${GREX_JOINS}
+     WHERE n.id IN (SELECT node_id FROM core.names WHERE key = core.name_key($1, $2))
+     ORDER BY (lower(n.genus) = lower($1) AND lower(n.epithet) = lower($2)) DESC, n.id
+     LIMIT 1`,
+    [genus, epithet],
+  );
+  return grex;
 };
+
+// The hybrids of two parents, either way round: one is a seed parent and the
+// other a pollen parent.
+export const queryGrexChild = (s: string, p: string): Promise<Grex[]> =>
+  queryOrThrow(
+    `SELECT ${GREX_COLUMNS}
+     FROM core.node n ${GREX_JOINS}
+     WHERE n.id IN (
+       SELECT a.child_id
+       FROM core.edge a JOIN core.edge b ON b.child_id = a.child_id
+       WHERE a.role = 'seed' AND b.role = 'pollen'
+         AND ((a.parent_id = $1 AND b.parent_id = $2) OR (a.parent_id = $2 AND b.parent_id = $1))
+     )`,
+    [s.trim(), p.trim()],
+  );

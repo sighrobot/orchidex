@@ -1,6 +1,6 @@
 import { queryPerson, searchPeople } from 'lib/queries/people';
 
-import { toSummary } from '../format';
+import { personUrl, toSummary } from '../format';
 import { defineTool, limit, ToolError } from '../tool';
 
 export const findPeople = defineTool({
@@ -30,7 +30,7 @@ export const getPerson = defineTool({
   name: 'get_person',
   title: 'Get person profile',
   description:
-    'Profile of a registrant (who registered hybrids with the RHS) or originator (who made the cross): how many hybrids they registered and originated, years active, registrations per decade, genera they work in, the parents they use most and their latest registrations. Name must match exactly as registered; use find_people first if unsure.',
+    'Profile of a registrant (who registered hybrids with the RHS) or originator (who made the cross): how many hybrids they registered and originated (and how many are primary or intergeneric), years active, registrations per decade, genera they work in, the parents they use most and their latest registrations. Name must match exactly as registered; use find_people first if unsure.',
   inputSchema: {
     properties: {
       name: {
@@ -56,7 +56,7 @@ export const getPerson = defineTool({
     return {
       ...profile,
       recent: profile.recent.map(toSummary),
-      url: `${baseUrl}/registrant/${encodeURIComponent(name)}`,
+      url: personUrl(baseUrl, name),
     };
   },
 });

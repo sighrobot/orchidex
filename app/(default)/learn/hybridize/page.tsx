@@ -6,6 +6,7 @@ import { Check, Sparkles } from 'lucide-react';
 import GrexView from 'app/(default)/[genus]/[...genusRouteParams]/view';
 import { Padded } from 'components/container/container';
 import { Name } from 'components/grex/name';
+import { crossKind } from 'components/pills/pills';
 import { queryGrexById, queryGrexChild } from 'lib/queries/grex';
 import { formatName } from 'lib/string';
 import { Grex } from 'lib/types';
@@ -16,8 +17,9 @@ import style from './style.module.scss';
 
 type SearchParams = Promise<{ s?: string; p?: string }>;
 
-// Only plain numeric ids get as far as a query.
-const toId = (v?: string) => (v && /^\d+$/.test(v) ? v : undefined);
+// Only node ids get as far as a query: RHS ids are numbers, WCVP ids K and
+// a number.
+const toId = (v?: string) => (v && /^K?\d+$/.test(v) ? v : undefined);
 
 // Crosses to start from, one of each kind, each within one genus and never
 // registered in either direction.
@@ -59,11 +61,12 @@ const EXAMPLES: {
   },
 ];
 
+// Each parent on its own: an old RHS species id comes back as its WCVP
+// taxon, under a different id.
 const fetchCross = async (s?: string, p?: string) => {
-  const ids = [s, p].filter(Boolean);
-  const parents = ids.length ? await queryGrexById(ids.join(',')) : [];
-  const seed = parents.find((g) => g.id === s);
-  const pollen = parents.find((g) => g.id === p);
+  const [[seed], [pollen]] = await Promise.all(
+    [s, p].map((id) => (id ? queryGrexById(id) : Promise.resolve([]))),
+  );
   const [registered] =
     seed && pollen ? await queryGrexChild(seed.id, pollen.id) : [];
   return { seed, pollen, registered };
@@ -189,6 +192,8 @@ export default async function Hybridize({
                   hypothetical: true,
                   genus: ' ',
                   epithet: 'Your Hybrid',
+                  kind: crossKind(seed, pollen),
+                  is_intergeneric: seed.genus !== pollen.genus,
                   seed_parent_id: seed.id,
                   seed_parent_genus: seed.genus,
                   seed_parent_epithet: seed.epithet,

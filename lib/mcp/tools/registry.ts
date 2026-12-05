@@ -13,7 +13,7 @@ export const getRegistryOverview = defineTool({
   name: 'get_registry_overview',
   title: 'Registry overview',
   description:
-    'Headline numbers for the whole RHS orchid register as held by Orchidex: total records, registered hybrids, species, natural hybrids, synonyms, genera and registrants, the date range of registrations and how many were registered this year and last. Also states the data sources. A good first call to orient yourself.',
+    'Headline numbers for everything Orchidex holds: orchids by kind (species, natural, primary, complex, hybrid with an unknown parent), registrations, intergeneric hybrids, genera and registrants, the date range of registrations and how many were registered this year and last. Also states the data sources. A good first call to orient yourself.',
   inputSchema: { properties: {} },
   async handler() {
     return {
