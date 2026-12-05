@@ -192,21 +192,30 @@ export type LostCharacters = {
 };
 
 // U+FFFD: a character the RHS's data lost, where no rule could tell what it
-// was.
+// was. A parent's text keeps the U+FFFD as RHS served it even when core.edge
+// resolved it to the record it can be (D�esse → Déesse), so a parent
+// counts only when no edge links that role: then nothing knows who it is.
 const queryLostCharacters = async (): Promise<LostCharacters> => {
   const rows = await run<
     LostCharacters['records'][number] & { field: string | null; n: number }
   >(`
-    WITH hit AS (
+    WITH flag AS (
       SELECT id, genus, epithet,
         seed_parent_genus, seed_parent_epithet, pollen_parent_genus, pollen_parent_epithet,
         strpos(epithet, U&'\\FFFD') > 0 AS in_epithet,
-        strpos(concat(seed_parent_epithet, pollen_parent_epithet), U&'\\FFFD') > 0 AS in_parent,
+        (strpos(seed_parent_epithet, U&'\\FFFD') > 0
+          AND NOT EXISTS (SELECT FROM core.edge e WHERE e.child_id = n.id AND e.role = 'seed'))
+        OR (strpos(pollen_parent_epithet, U&'\\FFFD') > 0
+          AND NOT EXISTS (SELECT FROM core.edge e WHERE e.child_id = n.id AND e.role = 'pollen'))
+          AS in_parent,
         strpos(registrant_name, U&'\\FFFD') > 0 AS in_registrant,
         strpos(originator_name, U&'\\FFFD') > 0 AS in_originator
-      FROM core.node
+      FROM core.node n
       WHERE source = 'rhs'
         AND strpos(concat(epithet, seed_parent_epithet, pollen_parent_epithet, registrant_name, originator_name), U&'\\FFFD') > 0
+    ),
+    hit AS (
+      SELECT * FROM flag WHERE in_epithet OR in_parent OR in_registrant OR in_originator
     )
     SELECT NULL AS field, 0 AS n, id, genus, epithet,
       seed_parent_genus, seed_parent_epithet, pollen_parent_genus, pollen_parent_epithet
