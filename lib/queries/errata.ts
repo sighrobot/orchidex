@@ -290,8 +290,9 @@ export const fetchErrata = unstable_cache(
       countedAt: new Date().toISOString(),
     };
   },
-  // Bump the version when Errata's shape changes: the cache outlives deploys,
-  // and would otherwise hand new code old-shaped data for up to a day.
-  ['errata', 'v3'],
+  // One cache per deployment: the cache outlives deploys, and would otherwise
+  // hand new code (a preview included) what old code counted, for up to a
+  // day. Each deployment runs the queries once, on its first visit.
+  ['errata', process.env.VERCEL_DEPLOYMENT_ID ?? 'local'],
   { revalidate: 86400 },
 );
