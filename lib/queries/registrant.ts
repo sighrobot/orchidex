@@ -108,20 +108,12 @@ export const queryRegistrantRename = async (
   if (!name || !/[^\x01-\x7f]|'/.test(name)) return null;
 
   const rows = (await queryOrThrow(
-    `WITH asked AS (
-       SELECT regexp_replace(
-                replace(replace(replace($1, '\\', '\\\\'), '%', '\\%'), '_', '\\_'),
-                '[^\\x01-\\x7f]|''', '_', 'g') AS pattern,
-              regexp_replace($1, '[^\\x01-\\x7f]|''', '?', 'g') AS key
-     )
-     SELECT DISTINCT p.name
+    `SELECT DISTINCT p.name
      FROM core.node n
      CROSS JOIN LATERAL (VALUES (n.registrant_name), (n.originator_name)) p(name)
-     CROSS JOIN asked
      WHERE n.source = 'rhs'
-       AND p.name LIKE asked.pattern
-       AND regexp_replace(p.name, '[^\\x01-\\x7f]|''', '?', 'g') = asked.key
-       AND p.name <> $1
+       AND regexp_replace(p.name, '[^\\x01-\\x7f]|''', '?', 'g')
+         = regexp_replace($1, '[^\\x01-\\x7f]|''', '?', 'g')
      LIMIT 2`,
     [name],
   )) as unknown as { name: string }[];
