@@ -1,0 +1,174 @@
+@use 'theme' as t;
+
+// The two measures in the registrant chart: registrants in grey, the
+// registrations they account for in blue.
+$registrants: t.fg(0.22);
+$registrations: rgb(59, 130, 246);
+
+.lead {
+  margin-top: 10px;
+  color: t.fg(0.6);
+}
+
+.article {
+  & + .article {
+    margin-top: 48px;
+  }
+
+  > p,
+  > ul {
+    margin-top: 10px;
+    max-width: 680px;
+    line-height: 1.5;
+  }
+
+  ul {
+    list-style: disc;
+    padding-left: 20px;
+
+    li + li {
+      margin-top: 6px;
+    }
+  }
+}
+
+.subhead {
+  margin-top: 32px;
+}
+
+.table {
+  margin-top: 16px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: 6px 16px 6px 0;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid t.fg(0.1);
+  }
+
+  thead th {
+    font-weight: 500;
+    color: t.fg(0.6);
+    border-bottom-color: t.fg(0.3);
+  }
+
+  tbody th {
+    font-weight: 400;
+    max-width: 420px;
+  }
+}
+
+.legend {
+  display: flex;
+  gap: 20px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: t.fg(0.6);
+
+  i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -1px;
+  }
+}
+
+.registrants {
+  background: $registrants;
+}
+
+.registrations {
+  background: $registrations;
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px 40px;
+  margin-top: 12px;
+  max-width: 900px;
+}
+
+.panel {
+  figcaption {
+    display: flex;
+    flex-direction: column;
+    font-size: 14px;
+
+    span {
+      font-size: 12px;
+      color: t.fg(0.6);
+    }
+  }
+}
+
+.bars {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  thead th {
+    font-weight: 400;
+    color: t.fg(0.6);
+    text-align: left;
+
+    &:first-child {
+      text-align: right;
+      padding-right: 10px;
+    }
+  }
+
+  thead th {
+    white-space: nowrap;
+  }
+
+  tbody th {
+    width: 80px;
+    padding-right: 10px;
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 4px 0;
+  }
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  height: 14px;
+
+  & + & {
+    margin-top: 2px;
+  }
+
+  span {
+    height: 100%;
+    max-width: 85%;
+  }
+
+  em {
+    margin-left: 4px;
+    font-style: normal;
+    color: t.fg(0.6);
+  }
+}
+
+// Read by screen readers, not shown.
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

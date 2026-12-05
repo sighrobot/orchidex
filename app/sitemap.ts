@@ -20,6 +20,7 @@ const PAGES = [
   'search-advanced',
   'about',
   'about/data',
+  'stats',
   'learn',
   'learn/hybridize',
   'learn/genus-dominance',
