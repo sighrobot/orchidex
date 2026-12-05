@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import Link from 'next/link';
 
 import { Padded } from 'components/container/container';
 import { H2, H3 } from 'components/layout';
@@ -18,6 +19,19 @@ const formatDate = (date: string) =>
     month: 'long',
     day: 'numeric',
     timeZone: 'UTC',
+  });
+
+// Turns an item's [text](/path) links into <Link>s; the rest stays text.
+const renderItem = (item: string) =>
+  item.split(/(\[[^\]]+\]\([^)]+\))/).map((part, i) => {
+    const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    return link ? (
+      <Link key={i} href={link[2]}>
+        {link[1]}
+      </Link>
+    ) : (
+      part
+    );
   });
 
 // Entries grouped under their year, newest first.
@@ -57,7 +71,7 @@ export default function Changelog() {
                   <H3>{entry.title}</H3>
                   <ul>
                     {entry.items.map((item) => (
-                      <li key={item}>{item}</li>
+                      <li key={item}>{renderItem(item)}</li>
                     ))}
                   </ul>
                 </div>

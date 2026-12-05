@@ -54,3 +54,13 @@
   color: t.fg(0.5);
   white-space: nowrap;
 }
+
+.entry a {
+  text-decoration: underline;
+  text-decoration-color: t.fg(0.3);
+  text-underline-offset: 2px;
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
