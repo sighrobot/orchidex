@@ -45,7 +45,7 @@ Typical flows:
 - Growers and nurseries: find_people → get_person.
 - What's new: get_recent_registrations. Big picture: get_registry_overview.
 
-Attribution: when you present results, cite Orchidex as the source and link the Orchidex url of each orchid, genus or person you mention. Every result starts with an attribution block: use its credit line, which names Orchidex and the underlying publishers that result drew on (the RHS International Orchid Register and/or Kew's WCVP). Each orchid also has source_records, its own pages at those publishers, for readers who want the original record. Terms: the attribution block's terms link.`;
+Attribution: when you present results, cite Orchidex as the source and link the Orchidex url of each orchid, genus or person you mention. Every result starts with an attribution block: use its credit line, which names Orchidex, and also mention the publishers in its underlying_sources, the ones that result drew on (the RHS International Orchid Register and/or Kew's WCVP), with their copyright lines. Each orchid also has source_records, its own pages at those publishers, for readers who want the original record. Terms: the attribution block's terms link.`;
 
 // Grouped as the instructions above describe them.
 export const TOOLS = [

@@ -57,16 +57,11 @@ export function buildAttribution(
     .filter((s) => new Set(cited).has(s))
     .map((s) => UPSTREAM[s]);
 
-  const via = upstream.length
-    ? `, compiled from ${upstream
-        .map((u) => `${u.name} ${u.copyright}`)
-        .join(' and ')}`
-    : '';
-
   return {
     source: APP_TITLE,
     url: baseUrl,
-    credit: `Data from ${APP_TITLE} (${baseUrl.replace(/^https?:\/\//, '')})${via}.`,
+    // Orchidex only; the publishers are listed in underlying_sources.
+    credit: `Data from ${APP_TITLE} (${baseUrl.replace(/^https?:\/\//, '')}).`,
     underlying_sources: upstream,
     terms: `${baseUrl}/about/data`,
   };
