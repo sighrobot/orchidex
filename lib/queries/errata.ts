@@ -124,7 +124,9 @@ export type UnlinkedSpecies = NodeRef & {
 };
 
 // RHS records with a Latin epithet that core.names couldn't link to one WCVP
-// taxon, so they stay RHS nodes. Most-bred first.
+// taxon, so they stay RHS nodes. Most-bred first. Not RHS's placeholders for
+// an unknown parent (na na, na uk): they name no species, and core.node gives
+// them no child_count.
 const queryUnlinkedSpecies = () =>
   run<UnlinkedSpecies>(`
     SELECT n.id, n.genus, n.epithet, n.child_count,
@@ -138,6 +140,7 @@ const queryUnlinkedSpecies = () =>
     WHERE l.source = 'rhs'
       AND l.epithet ~ '^(× ?)?[a-z]'
       AND l.node_id NOT LIKE 'K%'
+      AND n.kind <> 'unknown'
     ORDER BY n.child_count DESC, n.genus, n.epithet
   `);
 
@@ -289,6 +292,6 @@ export const fetchErrata = unstable_cache(
   },
   // Bump the version when Errata's shape changes: the cache outlives deploys,
   // and would otherwise hand new code old-shaped data for up to a day.
-  ['errata', 'v2'],
+  ['errata', 'v3'],
   { revalidate: 86400 },
 );
