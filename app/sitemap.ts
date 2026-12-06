@@ -3,6 +3,7 @@ import type { MetadataRoute } from 'next';
 import { makeHrefGrex } from 'components/link/grex';
 import { makeHrefPeople } from 'components/link/people';
 import { GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
+import { fetchCompleteGenera } from 'lib/fetchers/genusTree';
 import { SITE_URL, SITEMAP_IDS } from 'lib/sitemap';
 import { queryOrThrow } from 'lib/storage/pg';
 
@@ -45,8 +46,8 @@ export default async function sitemap(props: {
     case 'pages':
       return entries(PAGES.map((p) => `/${p}`));
 
-    // Each genus page, which shows only genera with an abbreviation, and the
-    // genus's parentage page.
+    // Each genus page, which shows only genera with an abbreviation, the
+    // genus's parentage page, and its genus tree if the tree can be drawn.
     case 'genera': {
       const genera = (
         (await queryOrThrow(
@@ -57,9 +58,14 @@ export default async function sitemap(props: {
         .filter((genus) => GENUS_TO_ABBREVIATION[genus])
         .map((genus) => encodeURIComponent(genus.toLowerCase()));
 
+      const trees = (await fetchCompleteGenera(10000))
+        .filter(({ genus }) => GENUS_TO_ABBREVIATION[genus])
+        .map(({ genus }) => encodeURIComponent(genus.toLowerCase()));
+
       return entries([
         ...genera.map((g) => `/${g}`),
         ...genera.map((g) => `/learn/parentage/${g}`),
+        ...trees.map((g) => `/learn/genus-tree/${g}`),
       ]);
     }
 
