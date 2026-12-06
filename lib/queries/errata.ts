@@ -170,7 +170,9 @@ const queryRepeatedNames = () =>
       SELECT genus, epithet FROM core.names
       WHERE source = 'rhs' AND epithet !~ '^(× ?)?[a-z]'
       GROUP BY 1, 2
-      HAVING count(DISTINCT node_id) > 1
+      -- More than one node; unlike count(DISTINCT), it can hash rather than
+      -- sort every name.
+      HAVING min(node_id) <> max(node_id)
     ) d USING (genus, epithet)
     WHERE n.source = 'rhs'
     GROUP BY n.genus, n.epithet
@@ -270,17 +272,19 @@ export type Errata = {
   countedAt: string;
 };
 
-// All of the above, run one at a time and cached for a day, shared by every
-// visitor. Every page is rendered on request (the layout reads the session),
+// All of the above, run at once (the slowest takes about a second) and cached
+// for a day, shared by every visitor. Every page is rendered on request (the layout reads the session),
 // so without this each visit would run them all. A database error isn't
 // cached: it reaches the page's error boundary, and the next visit retries.
 export const fetchErrata = unstable_cache(
   async (): Promise<Errata> => {
-    const parentRefs = await queryOpenParentRefs();
-    const unlinked = await queryUnlinkedSpecies();
-    const repeated = await queryRepeatedNames();
-    const lost = await queryLostCharacters();
-    const undated = await queryUndatedHybrids();
+    const [parentRefs, unlinked, repeated, lost, undated] = await Promise.all([
+      queryOpenParentRefs(),
+      queryUnlinkedSpecies(),
+      queryRepeatedNames(),
+      queryLostCharacters(),
+      queryUndatedHybrids(),
+    ]);
     return {
       parentRefs,
       unlinked,
