@@ -119,3 +119,102 @@
     text-decoration: underline;
   }
 }
+
+.segmented {
+  display: inline-flex;
+  // As tall as the search field beside it.
+  height: 36px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+
+  button {
+    padding: 0 12px;
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+    opacity: 0.7;
+
+    &:hover {
+      opacity: 1;
+    }
+
+    &[aria-checked='true'] {
+      background: var(--hover);
+      opacity: 1;
+      font-weight: 500;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 1px;
+    }
+  }
+}
+
+// The canvas takes the gestures itself: no page scroll or browser zoom.
+.canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.zoom {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  button {
+    background: t.bg(0.9);
+  }
+}
+
+// An orchid's name while the tree is too small to show it.
+.tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: t.fg(0.9);
+  color: t.bg();
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.findWrap {
+  position: relative;
+  width: 100%;
+}
+
+.results {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  background: t.bg();
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 14px;
+
+  li {
+    padding: 6px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+
+    &[aria-selected='true'] {
+      background: var(--hover);
+    }
+  }
+}

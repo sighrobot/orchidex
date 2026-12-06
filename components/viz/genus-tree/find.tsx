@@ -1,0 +1,114 @@
+'use client';
+
+import React from 'react';
+
+import style from './style.module.scss';
+
+// Suggestions shown at once; type to narrow the rest.
+const MAX_RESULTS = 12;
+
+// A search of the tree's orchids by name: those starting with the text,
+// then those containing it. Picking one calls `onPick` with its index.
+export default function Find({
+  names,
+  italic,
+  placeholder,
+  onPick,
+}: {
+  names: string[];
+  italic: (i: number) => boolean;
+  placeholder: string;
+  onPick: (i: number) => void;
+}) {
+  const [query, setQuery] = React.useState('');
+  const [open, setOpen] = React.useState(false);
+  const [active, setActive] = React.useState(0);
+  const listId = React.useId();
+
+  const lower = React.useMemo(() => names.map((n) => n.toLowerCase()), [names]);
+  const results = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const starts: number[] = [];
+    const contains: number[] = [];
+    for (let i = 0; i < lower.length; i++) {
+      if (lower[i].startsWith(q)) {
+        starts.push(i);
+        if (starts.length >= MAX_RESULTS) break;
+      } else if (contains.length < MAX_RESULTS && lower[i].includes(q)) {
+        contains.push(i);
+      }
+    }
+    return starts.concat(contains).slice(0, MAX_RESULTS);
+  }, [lower, query]);
+
+  const pick = (i: number) => {
+    setQuery(names[i]);
+    setOpen(false);
+    onPick(i);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!results.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActive((a) => (a + 1) % results.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => (a - 1 + results.length) % results.length);
+    } else if (e.key === 'Enter' && open) {
+      e.preventDefault();
+      pick(results[active]);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  const showing = open && results.length > 0;
+
+  return (
+    <div className={style.findWrap}>
+      <input
+        className={style.find}
+        role='combobox'
+        aria-expanded={showing}
+        aria-controls={listId}
+        aria-autocomplete='list'
+        aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
+      />
+      {showing && (
+        <ul id={listId} role='listbox' className={style.results}>
+          {results.map((i, n) => (
+            <li
+              key={i}
+              id={`${listId}-${n}`}
+              role='option'
+              aria-selected={n === active}
+              data-italic={italic(i)}
+              // Before the input's blur closes the list.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(i);
+              }}
+              onMouseEnter={() => setActive(n)}
+            >
+              {names[i]}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

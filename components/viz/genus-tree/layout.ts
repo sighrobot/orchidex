@@ -1,145 +1,213 @@
-import type { GenusTreeEdge, GenusTreeNode } from 'lib/fetchers/genusTree';
+import type { Graph } from './graph';
 
-// A genus tree's layout: one band per generation, top to bottom, each band
-// wrapped into rows so the whole fits a screen's shape. A plain layered
-// layout puts every primary hybrid of a genus on one line hundreds of nodes
-// wide; wrapping keeps the generations in order and the picture readable.
+// A genus tree's layout: one band per generation, each wrapped into lines so
+// the whole fits the screen's shape. A plain layered layout puts every
+// primary hybrid of a genus on one line hundreds of nodes long; wrapping
+// keeps the generations in order and the picture readable.
+//
+//   vertical    generations run top to bottom; a band fills rows
+//   horizontal  generations run left to right; a band fills columns
 //
 // A node's generation is its longest path up to an orchid with no parent in
 // the genus: species (and natural hybrids without one) are generation 0.
 // Within a band, orchids are ordered so each sits near its parents and
-// children (a few barycentre sweeps), then laid out left to right, row by row.
+// children (a few barycentre sweeps), then laid out line by line.
+
+export type Orientation = 'vertical' | 'horizontal';
 
 export const NODE_WIDTH = 120;
 export const NODE_HEIGHT = 30;
 const COL_GAP = 12;
 const ROW_GAP = 14;
+const CELL_W = NODE_WIDTH + COL_GAP;
+const CELL_H = NODE_HEIGHT + ROW_GAP;
 // Space between generations, for the links to run through.
-const BAND_GAP = 140;
+const BAND_GAP = { vertical: 160, horizontal: 220 };
 const SWEEPS = 6;
 
-export type Band = { generation: number; count: number; y: number };
-
-export type TreeLayout = {
-  positions: Map<string, { x: number; y: number }>;
-  bands: Band[];
-  width: number;
+export type Band = {
+  generation: number;
+  count: number;
+  // The band's box, in layout coordinates.
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 };
 
-export function generationsOf(
-  nodes: GenusTreeNode[],
-  edges: GenusTreeEdge[],
-): Map<string, number> {
-  const parents = new Map<string, string[]>();
-  for (const [p, c] of edges) {
-    if (!parents.has(c)) parents.set(c, []);
-    parents.get(c)!.push(p);
+export type TreeLayout = {
+  orientation: Orientation;
+  // Each node's centre.
+  x: Float32Array;
+  y: Float32Array;
+  bands: Band[];
+  width: number;
+  height: number;
+};
+
+// Longest path from a root, by Kahn's algorithm. Nodes on a cycle in a
+// pedigree (bad data) are placed one below their deepest placed parent.
+export function generationsOf(g: Graph): Int32Array {
+  const gen = new Int32Array(g.n);
+  const waiting = new Int32Array(g.n);
+  for (let i = 0; i < g.n; i++) waiting[i] = g.parentStart[i + 1] - g.parentStart[i];
+  const queue: number[] = [];
+  for (let i = 0; i < g.n; i++) if (!waiting[i]) queue.push(i);
+  const done = new Uint8Array(g.n);
+  for (let q = 0; q < queue.length; q++) {
+    const v = queue[q];
+    done[v] = 1;
+    for (let k = g.childStart[v]; k < g.childStart[v + 1]; k++) {
+      const c = g.edgeChild[g.childList[k]];
+      if (gen[v] + 1 > gen[c]) gen[c] = gen[v] + 1;
+      if (--waiting[c] === 0) queue.push(c);
+    }
   }
-  const gen = new Map<string, number>();
-  const onPath = new Set<string>();
-  const visit = (id: string): number => {
-    if (gen.has(id)) return gen.get(id)!;
-    if (onPath.has(id)) return 0; // a cycle in the pedigree: cut it here
-    onPath.add(id);
-    let g = 0;
-    for (const p of parents.get(id) ?? []) g = Math.max(g, visit(p) + 1);
-    onPath.delete(id);
-    gen.set(id, g);
-    return g;
-  };
-  for (const [id] of nodes) visit(id);
+  if (queue.length < g.n) {
+    for (let i = 0; i < g.n; i++) {
+      if (done[i]) continue;
+      let d = 0;
+      for (let k = g.parentStart[i]; k < g.parentStart[i + 1]; k++) {
+        const p = g.edgeParent[g.parentList[k]];
+        if (done[p]) d = Math.max(d, gen[p] + 1);
+      }
+      gen[i] = d;
+    }
+  }
   return gen;
 }
 
-export function layOut(
-  nodes: GenusTreeNode[],
-  edges: GenusTreeEdge[],
-  aspect: number,
-): TreeLayout {
-  const gen = generationsOf(nodes, edges);
-  const bandCount = Math.max(0, ...Array.from(gen.values())) + 1;
-  const bands: string[][] = Array.from({ length: bandCount }, () => []);
-  // Start from alphabetical order: species first by epithet.
-  const epithet = new Map(nodes.map(([id, e]) => [id, e.toLowerCase()]));
-  for (const [id] of [...nodes].sort(([, a], [, b]) => a.localeCompare(b))) {
-    bands[gen.get(id)!].push(id);
-  }
-
-  const parents = new Map<string, string[]>();
-  const children = new Map<string, string[]>();
-  for (const [p, c] of edges) {
-    if (!parents.has(c)) parents.set(c, []);
-    parents.get(c)!.push(p);
-    if (!children.has(p)) children.set(p, []);
-    children.get(p)!.push(c);
-  }
+// The order of each band, nearest neighbours together. Independent of the
+// orientation, so it's worked out once per graph.
+export function orderBands(g: Graph): number[][] {
+  const gen = generationsOf(g);
+  let count = 0;
+  for (let i = 0; i < g.n; i++) count = Math.max(count, gen[i] + 1);
+  const bands: number[][] = Array.from({ length: count }, () => []);
+  const lower = g.epithets.map((e) => e.toLowerCase());
+  const alpha = Array.from({ length: g.n }, (_, i) => i).sort((a, b) =>
+    lower[a] < lower[b] ? -1 : lower[a] > lower[b] ? 1 : 0,
+  );
+  for (const i of alpha) bands[gen[i]].push(i);
 
   // Each node's place within its band, 0 to 1, so bands of different sizes
   // can be compared.
-  const rank = new Map<string, number>();
-  const rerank = (band: string[]) =>
-    band.forEach((id, i) => rank.set(id, band.length > 1 ? i / (band.length - 1) : 0.5));
+  const rank = new Float64Array(g.n);
+  const key = new Float64Array(g.n);
+  const rerank = (band: number[]) => {
+    const d = Math.max(1, band.length - 1);
+    band.forEach((i, k) => (rank[i] = band.length > 1 ? k / d : 0.5));
+  };
   bands.forEach(rerank);
 
-  const reorder = (band: string[], neighbours: Map<string, string[]>) => {
-    const key = new Map<string, number>();
-    for (const id of band) {
-      const ns = neighbours.get(id) ?? [];
-      key.set(
-        id,
-        ns.length
-          ? ns.reduce((s, n) => s + rank.get(n)!, 0) / ns.length
-          : rank.get(id)!,
-      );
+  const reorder = (
+    band: number[],
+    start: Int32Array,
+    list: Int32Array,
+    other: Int32Array,
+  ) => {
+    for (const i of band) {
+      const deg = start[i + 1] - start[i];
+      if (!deg) {
+        key[i] = rank[i];
+        continue;
+      }
+      let s = 0;
+      for (let k = start[i]; k < start[i + 1]; k++) s += rank[other[list[k]]];
+      key[i] = s / deg;
     }
-    band.sort(
-      (a, b) =>
-        key.get(a)! - key.get(b)! || epithet.get(a)!.localeCompare(epithet.get(b)!),
-    );
+    band.sort((a, b) => key[a] - key[b] || (lower[a] < lower[b] ? -1 : 1));
     rerank(band);
   };
 
+  const up = (b: number[]) =>
+    reorder(b, g.parentStart, g.parentList, g.edgeParent);
+  const down = (b: number[]) =>
+    reorder(b, g.childStart, g.childList, g.edgeChild);
   for (let s = 0; s < SWEEPS; s++) {
-    for (let g = 1; g < bandCount; g++) reorder(bands[g], parents);
-    for (let g = bandCount - 2; g >= 0; g--) reorder(bands[g], children);
+    for (let b = 1; b < count; b++) up(bands[b]);
+    for (let b = count - 2; b >= 0; b--) down(bands[b]);
   }
   // End on a downward sweep, so hybrids follow their parents.
-  for (let g = 1; g < bandCount; g++) reorder(bands[g], parents);
+  for (let b = 1; b < count; b++) up(bands[b]);
+  return bands;
+}
 
-  // The number of columns whose overall shape is closest to `aspect`.
-  const cellW = NODE_WIDTH + COL_GAP;
-  const cellH = NODE_HEIGHT + ROW_GAP;
+// Places the ordered bands for `orientation`, choosing how many nodes go on
+// a line so the whole is closest to `aspect` (width / height).
+export function layOut(
+  g: Graph,
+  bands: number[][],
+  orientation: Orientation,
+  aspect: number,
+): TreeLayout {
+  const vertical = orientation === 'vertical';
+  // Along a line, and from one line to the next.
+  const along = vertical ? CELL_W : CELL_H;
+  const across = vertical ? CELL_H : CELL_W;
+  const gap = BAND_GAP[orientation];
   const widest = Math.max(1, ...bands.map((b) => b.length));
-  let cols = widest;
+
+  const shapeOf = (perLine: number) => {
+    let lines = 0;
+    for (const b of bands) lines += Math.ceil(b.length / perLine);
+    const span = perLine * along;
+    const depth = lines * across + Math.max(0, bands.length - 1) * gap;
+    return vertical ? span / depth : depth / span;
+  };
+  // The aspect falls as lines lengthen (vertical) or rises (horizontal):
+  // search the whole range in steps, then refine near the best.
+  let perLine = widest;
   let best = Infinity;
-  for (let c = 4; c <= widest; c++) {
-    const rows = bands.reduce((r, b) => r + Math.ceil(b.length / c), 0);
-    const h = rows * cellH + (bandCount - 1) * BAND_GAP;
-    const off = Math.abs(Math.log((c * cellW) / h / aspect));
+  const consider = (p: number) => {
+    const off = Math.abs(Math.log(shapeOf(p) / aspect));
     if (off < best) {
       best = off;
-      cols = c;
+      perLine = p;
     }
-  }
+  };
+  const step = Math.max(1, Math.floor(widest / 400));
+  for (let p = 1; p <= widest; p += step) consider(p);
+  for (let p = Math.max(1, perLine - step); p <= Math.min(widest, perLine + step); p++)
+    consider(p);
 
-  const positions = new Map<string, { x: number; y: number }>();
+  const x = new Float32Array(g.n);
+  const y = new Float32Array(g.n);
   const out: Band[] = [];
-  let y = 0;
-  bands.forEach((band, g) => {
-    out.push({ generation: g, count: band.length, y });
-    const rows = Math.ceil(band.length / cols);
-    band.forEach((id, i) => {
-      const row = Math.floor(i / cols);
-      // Centre a band's last, short row.
-      const inRow = row === rows - 1 ? band.length - row * cols : cols;
-      const offset = ((cols - inRow) * cellW) / 2;
-      positions.set(id, {
-        x: offset + (i % cols) * cellW + NODE_WIDTH / 2,
-        y: y + row * cellH + NODE_HEIGHT / 2,
-      });
+  const span = perLine * along;
+  let depth = 0;
+  bands.forEach((band, generation) => {
+    const lines = Math.ceil(band.length / perLine);
+    band.forEach((i, k) => {
+      const line = Math.floor(k / perLine);
+      // Centre a band's last, short line.
+      const onLine = line === lines - 1 ? band.length - line * perLine : perLine;
+      const a = ((perLine - onLine) * along) / 2 + (k % perLine) * along + along / 2;
+      const d = depth + line * across + across / 2;
+      if (vertical) {
+        x[i] = a;
+        y[i] = d;
+      } else {
+        x[i] = d;
+        y[i] = a;
+      }
     });
-    y += rows * cellH + BAND_GAP;
+    const d1 = depth + lines * across;
+    out.push(
+      vertical
+        ? { generation, count: band.length, x0: 0, y0: depth, x1: span, y1: d1 }
+        : { generation, count: band.length, x0: depth, y0: 0, x1: d1, y1: span },
+    );
+    depth = d1 + gap;
   });
+  depth -= gap;
 
-  return { positions, bands: out, width: cols * cellW };
+  return {
+    orientation,
+    x,
+    y,
+    bands: out,
+    width: vertical ? span : depth,
+    height: vertical ? depth : span,
+  };
 }
