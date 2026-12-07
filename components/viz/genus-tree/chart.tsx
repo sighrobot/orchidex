@@ -94,7 +94,12 @@ const VIEWS: { value: View; label: string; title: string }[] = [
 
 // The URL keeps the view and orientation, so a link opens the tree as it
 // was shared. Defaults are left out.
-const PARAMS = { orientation: 'layout', view: 'view', orchid: 'id' };
+const PARAMS = {
+  orientation: 'layout',
+  view: 'view',
+  orchid: 'id',
+  flat: 'flat',
+};
 
 const fmt = new Intl.NumberFormat('en-US');
 const plural = (n: number, one: string, many: string) =>
@@ -176,6 +181,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
   const [view, setView] = React.useState<View>('boxes');
   const [flat, setFlat] = React.useState(false);
+  const flatRef = React.useRef(flat);
+  flatRef.current = flat;
   const [selected, setSelected] = React.useState<number | null>(null);
   const [hovered, setHovered] = React.useState<{
     i: number;
@@ -200,7 +207,10 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
     const v = params.get(PARAMS.view);
     if (v === 'dots' || IN_3D.includes(v as View)) setView(v as View);
+    if (params.get(PARAMS.flat) === '1') setFlat(true);
   }, []);
+  // After reading it above, so the first render doesn't wipe it.
+  React.useEffect(() => setParam(PARAMS.flat, flat ? '1' : null), [flat]);
 
   const changeOrientation = (value: Orientation) => {
     setOrientation(value);
@@ -233,9 +243,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               : 'grid',
         )
       : new TreeCanvas(canvas, callbacks, view === 'dots' ? DOTS : BOXES);
+    // The top view lasts until it's turned off, across views and visits.
+    if (next instanceof TreeCanvas3D && view === '3d-year' && flatRef.current)
+      next.setFlat(true, false);
     setTree(next);
     setHovered(null);
-    setFlat(false);
     return () => next.destroy();
   }, [view]);
 

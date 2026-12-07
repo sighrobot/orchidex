@@ -116,6 +116,9 @@ type Plate = {
   label?: string;
   // Dots only, with no plate drawn under them.
   bare?: boolean;
+  // The outline its name sits by, if not its own: a bare plate's name
+  // lines up with the other plates'.
+  rim?: [number, number, number][];
   // Where the plate sits on the generation axis.
   b: number;
   count: number;
@@ -457,7 +460,11 @@ export class TreeCanvas3D {
       // The first plate, mostly undated species in the core, needs no
       // plate drawn under it; its name sits by the core.
       return generation === 0
-        ? { ...this.disc(generation, band, b, core), bare: true }
+        ? {
+            ...this.disc(generation, band, b, core),
+            bare: true,
+            rim: this.circle(b, edge),
+          }
         : this.disc(generation, band, b, edge);
     });
   }
@@ -764,10 +771,14 @@ export class TreeCanvas3D {
   // Turns to look straight down the stack, every generation collapsed
   // into one disc of rings, or back to the stack.
   setFlat(on: boolean, animate = true) {
-    if (on && !this.time) return;
+    // Before a graph, only noted: setGraph starts from the top then.
+    if (on && this.g && !this.time) return;
     this.flat = on;
     this.cb.onFlat?.(on);
-    if (!this.g || !this.w) return;
+    if (!this.g || !this.w) {
+      this.ortho = on ? 1 : 0;
+      return;
+    }
     const to = on ? this.topView() : this.sideView();
     // Where the camera ends up: frame the tree from there.
     const from = {
@@ -822,14 +833,9 @@ export class TreeCanvas3D {
     this.anim = requestAnimationFrame(step);
   }
 
-  // Turning by hand leaves the top view, keeping the tree's size.
+  // The top view stays put: only the disc button leaves it.
   private turn(dx: number, dy: number) {
-    if (this.flat) {
-      this.flat = false;
-      this.ortho = 0;
-      this.cb.onFlat?.(false);
-      this.dist = this.baseDist;
-    }
+    if (this.flat || this.ortho > 0) return;
     this.yaw += dx * 0.008;
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.006));
   }
@@ -1204,7 +1210,7 @@ export class TreeCanvas3D {
     this.ring(this.focus, 3);
     this.names(named);
     // From the top the plates' names would sit on top of each other.
-    if (this.flat) this.nameBoxes.length = 0;
+    if (this.flat || this.ortho > 0) this.nameBoxes.length = 0;
     else this.plateNames(order.map((o) => o.p));
     if (this.time) this.yearTicks();
     if (this.axis) this.axisTicks(false);
@@ -1543,7 +1549,7 @@ export class TreeCanvas3D {
     const taken = this.nameBoxes;
     taken.length = 0;
     for (const p of [...plates].reverse()) {
-      const c = p.corners.map((q) => this.projectPoint(q));
+      const c = (p.rim ?? p.corners).map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       const left = c.reduce((a, b) => (b.x < a.x ? b : a));
       if (p.label === '') continue;
