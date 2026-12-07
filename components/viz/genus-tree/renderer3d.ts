@@ -48,12 +48,11 @@ const MAX_ZOOM = 40;
 const MAX_FIT = 12;
 
 const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
-  vertical: { yaw: 0.6, pitch: 0.5 },
-  horizontal: { yaw: -0.55, pitch: 0.28 },
+  // Straight at the side of the stack, so the plate level with the eye is
+  // seen edge on; turning about the stack's own axis only.
+  vertical: { yaw: 0.6, pitch: 0 },
+  horizontal: { yaw: 0, pitch: 0.28 },
 };
-
-// The vertical view's tilt for tree rings.
-const RING_PITCH = 0.75;
 // The top view's distance, as a multiple of the usual: far enough that
 // plates nearer the camera are drawn barely bigger, so they line up.
 const FLAT_DIST = 40;
@@ -184,6 +183,11 @@ export class TreeCanvas3D {
   // 0 to 1: how far depth is ignored, so from straight above every plate
   // is drawn the same size and a place on one lines up with all the others.
   private ortho = 0;
+  // The eye's place along the stack, in world units: dragging along the
+  // stack moves it, so each plate in turn is seen edge on mid-canvas.
+  private ride = 0;
+  // How far the plates reach along the stack each way.
+  private reach = 0;
   private baseDist = 1;
   private interacting = false;
   private idle = 0;
@@ -276,6 +280,8 @@ export class TreeCanvas3D {
     for (let i = 0; i < n; i++)
       r = Math.max(r, Math.hypot(this.wx[i], this.wy[i], this.wz[i]));
     this.radius = r;
+    this.reach = Math.max(0, ...this.plates.map((p) => Math.abs(p.b)));
+    this.ride = 0;
     // Far enough for a gentle perspective.
     this.baseDist = r * 2.6;
     this.dist = this.flat ? this.baseDist * FLAT_DIST : this.baseDist;
@@ -737,10 +743,15 @@ export class TreeCanvas3D {
     }
     if (x0 === Infinity) return 0;
     const pad = PADDING * 3;
+    // From the side, a tall stack runs up to three canvases past the
+    // edges along it, to ride through, rather than shrink to a sliver.
+    const side = !this.flat && this.ortho === 0;
+    const along = side ? 3 : 1;
+    const vertical = this.orientation === 'vertical';
     const z = Math.min(
       maxFit,
-      (this.w - 2 * pad) / Math.max(1, x1 - x0),
-      (this.h - 2 * pad) / Math.max(1, y1 - y0),
+      ((this.w - 2 * pad) * (vertical ? 1 : along)) / Math.max(1, x1 - x0),
+      ((this.h - 2 * pad) * (vertical ? along : 1)) / Math.max(1, y1 - y0),
     );
     this.go(z, -((x0 + x1) / 2) * z, -((y0 + y1) / 2) * z, animate);
     return z;
@@ -751,9 +762,7 @@ export class TreeCanvas3D {
   private sideView() {
     const view = VIEWS[this.orientation];
     // Discs read as rings when seen more from above.
-    const pitch =
-      this.time && this.orientation === 'vertical' ? RING_PITCH : view.pitch;
-    return { yaw: view.yaw, pitch, dist: this.baseDist };
+    return { yaw: view.yaw, pitch: view.pitch, dist: this.baseDist };
   }
 
   // Straight down the generations, the first nearest: the plates collapse
@@ -782,6 +791,7 @@ export class TreeCanvas3D {
     const to = on ? this.topView() : this.sideView();
     // Where the camera ends up: frame the tree from there.
     const from = {
+      ride: this.ride,
       ortho: this.ortho,
       yaw: this.yaw,
       pitch: this.pitch,
@@ -791,6 +801,7 @@ export class TreeCanvas3D {
       panY: this.panY,
     };
     this.ortho = on ? 1 : 0;
+    this.ride = 0;
     this.yaw = to.yaw;
     this.pitch = to.pitch;
     this.dist = to.dist;
@@ -801,6 +812,7 @@ export class TreeCanvas3D {
     this.frameNodes(nodes, false, this.lit ? MAX_FIT : 1.6);
     const end = {
       ...to,
+      ride: 0,
       ortho: on ? 1 : 0,
       zoom: this.zoom,
       panX: this.panX,
@@ -820,6 +832,7 @@ export class TreeCanvas3D {
     const step = (now: number) => {
       const t = ease(Math.min(1, (now - start) / FLAT_MS));
       this.ortho = lerp(from.ortho, end.ortho, t);
+      this.ride = lerp(from.ride, end.ride, t);
       this.yaw = lerp(from.yaw, end.yaw, t);
       this.pitch = lerp(from.pitch, end.pitch, t);
       this.dist = Math.exp(lerp(Math.log(from.dist), Math.log(end.dist), t));
@@ -831,6 +844,26 @@ export class TreeCanvas3D {
       if (t < 1) this.anim = requestAnimationFrame(step);
     };
     this.anim = requestAnimationFrame(step);
+  }
+
+  // A drag: along the stack, the eye rides up and down it (left and right
+  // when horizontal); across it, and from the top, the picture moves.
+  private move(dx: number, dy: number) {
+    if (this.flat || this.ortho > 0) {
+      this.panX += dx;
+      this.panY += dy;
+      return;
+    }
+    const perPx = 1 / Math.max(1e-6, this.baseScale());
+    const ride = (r: number) =>
+      (this.ride = Math.max(-this.reach, Math.min(this.reach, r)));
+    if (this.orientation === 'vertical') {
+      this.panX += dx;
+      ride(this.ride + dy * perPx);
+    } else {
+      this.panY += dy;
+      ride(this.ride - dx * perPx);
+    }
   }
 
   // The top view stays put: only the disc button leaves it.
@@ -912,11 +945,15 @@ export class TreeCanvas3D {
     const cx = this.w / 2 + this.panX;
     const cy = this.h / 2 + this.panY;
     const { wx, wy, wz, sx, sy, sd, ss, dist } = this;
+    const rx = this.orientation === 'vertical' ? 0 : this.ride;
+    const ry = this.orientation === 'vertical' ? this.ride : 0;
     for (let i = 0; i < g.n; i++) {
-      const x1 = wx[i] * cyw + wz[i] * syw;
-      const z1 = -wx[i] * syw + wz[i] * cyw;
-      const y2 = wy[i] * cp + z1 * sp;
-      const d = dist + (z1 * cp - wy[i] * sp);
+      const x = wx[i] - rx;
+      const y = wy[i] - ry;
+      const x1 = x * cyw + wz[i] * syw;
+      const z1 = -x * syw + wz[i] * cyw;
+      const y2 = y * cp + z1 * sp;
+      const d = dist + (z1 * cp - y * sp);
       sd[i] = d;
       const s = f / (d + (dist - d) * this.ortho);
       ss[i] = s;
@@ -925,7 +962,9 @@ export class TreeCanvas3D {
     }
   }
 
-  private projectPoint([x, y, z]: [number, number, number]) {
+  private projectPoint([x0, y0, z]: [number, number, number]) {
+    const x = this.orientation === 'vertical' ? x0 : x0 - this.ride;
+    const y = this.orientation === 'vertical' ? y0 - this.ride : y0;
     const cyw = Math.cos(this.yaw);
     const syw = Math.sin(this.yaw);
     const cp = Math.cos(this.pitch);
@@ -996,10 +1035,7 @@ export class TreeCanvas3D {
     this.press.dragged = true;
     if (this.press.turn || e.metaKey || e.ctrlKey)
       this.turn(p.x - prev.x, p.y - prev.y);
-    else {
-      this.panX += p.x - prev.x;
-      this.panY += p.y - prev.y;
-    }
+    else this.move(p.x - prev.x, p.y - prev.y);
     this.setHover(-1);
     this.canvas.style.cursor = 'grabbing';
     this.touch();
@@ -1540,7 +1576,9 @@ export class TreeCanvas3D {
   private plateNames(plates: Plate[]) {
     const { ctx, w, h } = this;
     ctx.font = `500 13px ${this.fontFamily}`;
-    ctx.textAlign = 'right';
+    // Beside each plate, or under it when the plates stand side by side.
+    const under = this.orientation === 'horizontal';
+    ctx.textAlign = under ? 'center' : 'right';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 4;
@@ -1551,7 +1589,6 @@ export class TreeCanvas3D {
     for (const p of [...plates].reverse()) {
       const c = (p.rim ?? p.corners).map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
-      const left = c.reduce((a, b) => (b.x < a.x ? b : a));
       if (p.label === '') continue;
       // With a lineage lit, only its orchids count.
       const lit = this.lit;
@@ -1562,13 +1599,25 @@ export class TreeCanvas3D {
         p.label ?? (p.generation ? `${ordinal(p.generation)} gen.` : 'Species');
       const text = `${name} · ${count}`;
       const tw = ctx.measureText(text).width;
-      let x = left.x - 8;
-      if (x - tw < 8) x = tw + 8;
-      const y = Math.min(h - 10, Math.max(10, left.y));
-      if (x > w) continue;
-      // Skip names that would land on one already drawn.
+      let box: { x0: number; x1: number; y0: number; y1: number };
+      let x: number;
+      let y: number;
       // A little room on each side, so neighbours don't touch.
-      const box = { x0: x - tw - 6, x1: x + 6, y0: y - 9, y1: y + 9 };
+      if (under) {
+        const low = c.reduce((a, b) => (b.y > a.y ? b : a));
+        x = Math.min(w - tw / 2 - 8, Math.max(tw / 2 + 8, low.x));
+        y = Math.min(h - 10, low.y + 14);
+        if (y < 0) continue;
+        box = { x0: x - tw / 2 - 6, x1: x + tw / 2 + 6, y0: y - 9, y1: y + 9 };
+      } else {
+        const left = c.reduce((a, b) => (b.x < a.x ? b : a));
+        x = left.x - 8;
+        if (x - tw < 8) x = tw + 8;
+        y = Math.min(h - 10, Math.max(10, left.y));
+        if (x > w) continue;
+        box = { x0: x - tw - 6, x1: x + 6, y0: y - 9, y1: y + 9 };
+      }
+      // Skip names that would land on one already drawn.
       if (
         taken.some(
           (t) =>
