@@ -859,7 +859,7 @@ export class TreeCanvas3D {
     const ride = (r: number) =>
       (this.ride = Math.max(-this.reach, Math.min(this.reach, r)));
     if (this.orientation === 'vertical') {
-      this.yaw += dx * 0.008;
+      this.yaw -= dx * 0.008; // the near side follows the finger
       ride(this.ride + dy * perPx);
     } else {
       // Pitch turns about the stack's axis while it runs across the screen.
@@ -871,7 +871,7 @@ export class TreeCanvas3D {
   // The top view stays put: only the disc button leaves it.
   private turn(dx: number, dy: number) {
     if (this.flat || this.ortho > 0) return;
-    this.yaw += dx * 0.008;
+    this.yaw -= dx * 0.008; // the near side follows the finger
     // Upright, past the top or bottom turns it over; lying down, pitch only
     // spins it on its axis.
     this.pitch =
