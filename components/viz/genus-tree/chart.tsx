@@ -26,6 +26,7 @@ import type { Kind } from 'lib/types';
 import { buildGraph, KINDS, lineage } from './graph';
 import { orderBands, type Orientation } from './layout';
 import { KIND_COLORS, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
+import { FamilyTreeCanvas } from './family';
 import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
@@ -55,9 +56,9 @@ const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
   },
 ];
 
-type View = '3d' | '3d-year' | 'timeline';
+type View = '3d' | '3d-year' | 'timeline' | 'family';
 
-const VIEW_NAMES: View[] = ['3d', '3d-year', 'timeline'];
+const VIEW_NAMES: View[] = ['3d', '3d-year', 'timeline', 'family'];
 
 const VIEWS: { value: View; label: string; title: string }[] = [
   {
@@ -76,6 +77,12 @@ const VIEWS: { value: View; label: string; title: string }[] = [
     label: 'Timeline',
     title:
       'Every orchid by the year it was registered, oldest first, whatever its generation',
+  },
+  {
+    value: 'family',
+    label: 'Family tree',
+    title:
+      'One orchid’s ancestors as a family tree, an orchid appearing again each time it was bred from',
   },
 ];
 
@@ -160,7 +167,9 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     { revalidateOnFocus: false },
   );
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
-  const [tree, setTree] = React.useState<TreeCanvas3D | null>(null);
+  const [tree, setTree] = React.useState<
+    TreeCanvas3D | FamilyTreeCanvas | null
+  >(null);
   const theme = THEMES[useResolvedTheme()];
 
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
@@ -219,11 +228,18 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         setHovered(i === null ? null : { i, x, y }),
       onFlat: setFlat,
     };
-    const next = new TreeCanvas3D(
-      canvas,
-      callbacks,
-      view === '3d-year' ? 'date' : view === 'timeline' ? 'timeline' : 'grid',
-    );
+    const next =
+      view === 'family'
+        ? new FamilyTreeCanvas(canvas, callbacks)
+        : new TreeCanvas3D(
+            canvas,
+            callbacks,
+            view === '3d-year'
+              ? 'date'
+              : view === 'timeline'
+                ? 'timeline'
+                : 'grid',
+          );
     // The top view lasts until it's turned off, across views and visits.
     if (view === '3d-year' && flatRef.current) next.setFlat(true, false);
     setTree(next);
@@ -336,10 +352,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           <>
             {plural(stats.hybrids, 'hybrid', 'hybrids')} over{' '}
             {plural(Math.max(0, bands.length - 1), 'generation', 'generations')}
-            , bred from {fmt.format(wild)} species and natural hybrids. Each
-            orchid appears once. Click one to see only its ancestors and
-            descendants, and the background to see them all again.
+            , bred from {fmt.format(wild)} species and natural hybrids.
+            {view === 'family'
+              ? ' Here one orchid’s ancestors make a family tree: the orchid at the bottom (or right), its seed parent and pollen parent beyond it, and theirs beyond them, so an orchid bred from more than once appears each time; point at one to outline everywhere it appears. A parent from another genus, or one the registry doesn’t identify, ends its branch in an outlined box. Click any orchid for its own tree.'
+              : ' Each orchid appears once. Click one to see only its ancestors and descendants, and the background to see them all again.'}
             {short > 0 &&
+              view !== 'family' &&
               ` ${plural(short, 'hybrid has', 'hybrids have')} a parent ${
                 stats.outside && stats.unresolved
                   ? 'from another genus or unknown'
@@ -351,9 +369,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
             {view === 'timeline' &&
               ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a ring as wide as it is busy; species and others with no date come first.'}
-            {view === '3d-year'
-              ? ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every generation in one disc, and back.'
-              : ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom.'}
+            {view === 'family'
+              ? ' Drag to move it, scroll or pinch to zoom.'
+              : view === '3d-year'
+                ? ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every generation in one disc, and back.'
+                : ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom.'}
           </>
         )}
       </p>
@@ -376,7 +396,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           <span className={style.line} style={{ background: POLLEN_COLOR }} />
           Pollen parent
         </li>
-        {short > 0 && (
+        {short > 0 && view !== 'family' && (
           <li>
             <span className={style.hollow} />
             Parent outside the genus or unknown
