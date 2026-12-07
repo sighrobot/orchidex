@@ -332,8 +332,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             {plural(stats.hybrids, 'hybrid', 'hybrids')} over{' '}
             {plural(Math.max(0, bands.length - 1), 'generation', 'generations')}
             , bred from {fmt.format(wild)} species and natural hybrids. Each
-            orchid appears once. Click one to light up its ancestors and
-            descendants.
+            orchid appears once. Click one to see only its ancestors and
+            descendants, and the background to see them all again.
             {short > 0 &&
               ` ${plural(short, 'hybrid has', 'hybrids have')} a parent ${
                 stats.outside && stats.unresolved

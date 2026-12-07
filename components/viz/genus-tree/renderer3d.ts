@@ -30,7 +30,6 @@ type Callbacks = {
 // Spacing of dots on a plate, and their size, in world units.
 const SPACING = 10;
 const DOT = 7.5;
-const FADED = 0.1;
 const PADDING = 24;
 const CLICK_SLOP = 4;
 const IDLE_MS = 150;
@@ -1088,7 +1087,7 @@ export class TreeCanvas3D {
     let best = -1;
     let bestD = Infinity;
     for (let i = 0; i < g.n; i++) {
-      if (this.sd[i] <= 0) continue;
+      if (this.sd[i] <= 0 || (this.lit && !this.lit.nodes[i])) continue;
       const r = Math.max(4, (DOT / 2) * this.ss[i] + 2);
       const dx = this.sx[i] - px;
       const dy = this.sy[i] - py;
@@ -1150,7 +1149,8 @@ export class TreeCanvas3D {
       }
       return path;
     };
-    const base = edgePath(lit ? (e) => !lit.edges[e] : () => true, stride);
+    // With a lineage lit, only its links and orchids: the rest go.
+    const base = edgePath(lit ? () => false : () => true, stride);
     ctx.lineWidth = 1;
     // Opaque, mixed ahead: see mixColor.
     ctx.strokeStyle = mixColor(
@@ -1160,8 +1160,7 @@ export class TreeCanvas3D {
         Math.max(
           MIN_EDGE_ALPHA,
           Math.min(1, Math.sqrt((CROWD / Math.max(1, drawn)) * stride)),
-        ) *
-        (lit ? 0.4 : 1),
+        ),
     );
     ctx.stroke(base);
     if (this.axis) this.axisTicks(true);
@@ -1451,6 +1450,7 @@ export class TreeCanvas3D {
   private dots(members: number[], lit: Lineage | null, named: number[] | null) {
     const { ctx, sx, sy, sd, ss, w, h } = this;
     const g = this.g!;
+    if (lit) members = members.filter((i) => lit.nodes[i]);
     KINDS.forEach((kind, ki) => {
       const path = new Path2D();
       let any = false;
@@ -1473,9 +1473,7 @@ export class TreeCanvas3D {
           named.push(i);
       }
       if (!any) return;
-      ctx.fillStyle = lit
-        ? mixColor(KIND_COLORS[kind], this.theme.bg, FADED)
-        : KIND_COLORS[kind];
+      ctx.fillStyle = KIND_COLORS[kind];
       ctx.fill(path);
     });
     // Hybrids short of a parent in the genus: hollowed out.

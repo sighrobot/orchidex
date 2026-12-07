@@ -53,7 +53,6 @@ const FONT_SIZE = 12;
 const MIN_LABEL_PX = 7;
 // Corners are rounded once a node is this many pixels tall.
 const MIN_ROUND_PX = 10;
-const FADED = 0.1;
 // Dots are named once their cell is this many pixels wide.
 const MIN_DOT_LABEL_CELL = 64;
 const MAX_DOT_PX = 18;
@@ -489,6 +488,7 @@ export class TreeCanvas {
         const cell = this.grid.get((cx + dx) * 1_000_003 + (cy + dy));
         if (!cell) continue;
         for (const i of cell) {
+          if (this.lit && !this.lit.nodes[i]) continue; // not drawn
           if (
             Math.abs(l.x[i] - x) <= this.HW + slack &&
             Math.abs(l.y[i] - y) <= this.HH + slack
@@ -699,10 +699,8 @@ export class TreeCanvas {
     ctx.lineWidth = 1 / k;
     const edgeColor = (t: number) =>
       mixColor(theme.fg, theme.bg, EDGE_ALPHA * t);
+    // With a lineage lit, only its links: the rest of the genus goes.
     if (lit) {
-      const path = edgePath((e) => !lit.edges[e]);
-      ctx.strokeStyle = edgeColor(0.4 * crowd(drawn));
-      ctx.stroke(path);
       ctx.lineWidth = 2.5 / k;
       ctx.strokeStyle = SEED_COLOR;
       ctx.stroke(edgePath((e) => !!lit.edges[e] && !!g.edgeSeed[e]));
@@ -719,19 +717,19 @@ export class TreeCanvas {
     const visible: number[] = [];
     for (let i = 0; i < g.n; i++) {
       if (x[i] < vx0 || x[i] > vx1 || y[i] < vy0 || y[i] > vy1) continue;
+      if (lit && !lit.nodes[i]) continue;
       visible.push(i);
     }
     const { hw, hh } = this.half(k);
     const dot = this.look.shape === 'dot';
     // Dots too small to show as round are drawn as squares, much faster.
     const circle = dot && hw * k >= 1.5;
-    const fill = (faded: boolean) => {
+    const fill = () => {
       KINDS.forEach((kind, ki) => {
         const path = new Path2D();
         let any = false;
         for (const i of visible) {
           if (g.kinds[i] !== ki) continue;
-          if (lit ? !lit.nodes[i] !== faded : faded) continue;
           any = true;
           if (circle) {
             path.moveTo(x[i] + hw, y[i]);
@@ -741,14 +739,11 @@ export class TreeCanvas {
           else path.rect(x[i] - hw, y[i] - hh, 2 * hw, 2 * hh);
         }
         if (!any) return;
-        ctx.fillStyle = faded
-          ? mixColor(KIND_COLORS[kind], theme.bg, FADED)
-          : KIND_COLORS[kind];
+        ctx.fillStyle = KIND_COLORS[kind];
         ctx.fill(path);
       });
     };
-    if (lit) fill(true);
-    fill(false);
+    fill();
     // Hybrids short of a parent in the genus: hollowed out, once there's
     // room to see a hole.
     const rim = HOLLOW_RIM_PX / k;
@@ -795,7 +790,6 @@ export class TreeCanvas {
         ctx.font = `${italic ? 'italic ' : ''}${FONT_SIZE}px ${this.fontFamily}`;
         for (const i of visible) {
           if (g.kinds[i] <= 1 !== italic) continue; // species, natural
-          ctx.globalAlpha = lit && !lit.nodes[i] ? FADED : 1;
           // Hollow boxes take the text colour.
           ctx.fillStyle = g.flags[i] ? theme.fg : 'white';
           ctx.fillText(this.label(ctx, i), x[i], y[i] + 0.5);
@@ -868,7 +862,6 @@ export class TreeCanvas {
         }
         const sx = x[i] * k + tx;
         const sy = (y[i] + this.half(k).hh) * k + ty + 2;
-        ctx.globalAlpha = lit && !lit.nodes[i] ? FADED : 1;
         ctx.strokeText(cut.text, sx, sy);
         ctx.fillText(cut.text, sx, sy);
       }
