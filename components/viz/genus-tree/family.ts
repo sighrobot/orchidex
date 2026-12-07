@@ -317,23 +317,50 @@ export class FamilyTreeCanvas {
     this.request();
   }
 
-  // Leaves in order along a line, each parent box centred on its parents;
-  // generations a row (vertical) or column (horizontal) apart.
+  // Each box sits midway between its two parents, and the parents sit as close
+  // as their own trees allow: every row of the two trees is compared, so a
+  // parent with no ancestors gets a branch as long as its partner's. Contours
+  // hold, per row above a box, its tree's leftmost and rightmost centre.
   private place() {
     const boxes = this.boxes;
     const parents: number[][] = boxes.map(() => []);
     boxes.forEach((b, i) => b.child >= 0 && parents[b.child].push(i));
     const vertical = this.orientation === 'vertical';
     const step = vertical ? BOX_W + GAP : BOX_H + GAP;
-    let slot = 0;
-    const along: number[] = new Array(boxes.length);
-    const visit = (i: number): number => {
+    const offset: number[] = new Array(boxes.length).fill(0);
+    const contour = (i: number): [number[], number[]] => {
       const ps = parents[i];
-      if (!ps.length) return (along[i] = slot++ * step);
-      const xs = ps.map(visit);
-      return (along[i] = (Math.min(...xs) + Math.max(...xs)) / 2);
+      if (!ps.length) return [[0], [0]];
+      if (ps.length === 1) {
+        const [l, r] = contour(ps[0]);
+        return [
+          [0, ...l],
+          [0, ...r],
+        ];
+      }
+      const [al, ar] = contour(ps[0]);
+      const [bl, br] = contour(ps[1]);
+      let s = step / 2;
+      for (let k = 0; k < Math.min(ar.length, bl.length); k++) {
+        s = Math.max(s, (step + ar[k] - bl[k]) / 2);
+      }
+      offset[ps[0]] = -s;
+      offset[ps[1]] = s;
+      const left = [0];
+      const right = [0];
+      for (let k = 0; k < Math.max(al.length, bl.length); k++) {
+        left.push(k < al.length ? al[k] - s : bl[k] + s);
+        right.push(k < br.length ? br[k] + s : ar[k] - s);
+      }
+      return [left, right];
     };
-    visit(0);
+    contour(0);
+    const along: number[] = new Array(boxes.length);
+    // Boxes are added depth first, so a child always comes before its parents.
+    for (let i = 0; i < boxes.length; i++) {
+      const c = boxes[i].child;
+      along[i] = (c >= 0 ? along[c] : 0) + offset[i];
+    }
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
       if (vertical) {
