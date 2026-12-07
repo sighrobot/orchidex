@@ -94,7 +94,7 @@ const VIEWS: { value: View; label: string; title: string }[] = [
 
 // The URL keeps the view and orientation, so a link opens the tree as it
 // was shared. Defaults are left out.
-const PARAMS = { orientation: 'layout', view: 'view' };
+const PARAMS = { orientation: 'layout', view: 'view', orchid: 'id' };
 
 const fmt = new Intl.NumberFormat('en-US');
 const plural = (n: number, one: string, many: string) =>
@@ -248,6 +248,28 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   React.useEffect(() => {
     if (data) tree?.setGraph(graph, bands, orientation);
   }, [tree, data, graph, bands, orientation]);
+
+  // The orchid in the URL, once the tree is laid out: selected and framed.
+  // Until then the URL is left alone, so the link survives the load.
+  const restored = React.useRef(false);
+  React.useEffect(() => {
+    if (restored.current || !data || !tree) return;
+    restored.current = true;
+    const id = new URLSearchParams(window.location.search).get(PARAMS.orchid);
+    const i = id === null ? -1 : graph.ids.indexOf(id);
+    if (i < 0) {
+      if (id !== null) setParam(PARAMS.orchid, null);
+      return;
+    }
+    setSelected(i);
+    tree.frameNodes(lineage(graph, i).nodes, false);
+  }, [tree, data, graph]);
+
+  // The selected orchid in the URL, so it can be linked to.
+  React.useEffect(() => {
+    if (!restored.current) return;
+    setParam(PARAMS.orchid, selected === null ? null : graph.ids[selected]);
+  }, [selected, graph]);
 
   const toggleFlat = () => {
     if (tree instanceof TreeCanvas3D) tree.setFlat(!flat);
