@@ -1,4 +1,5 @@
 import type { Graph } from './graph';
+import type { Look } from './looks';
 
 // A genus tree's layout: one band per generation, each wrapped into lines so
 // the whole fits the screen's shape. A plain layered layout puts every
@@ -15,14 +16,6 @@ import type { Graph } from './graph';
 
 export type Orientation = 'vertical' | 'horizontal';
 
-export const NODE_WIDTH = 120;
-export const NODE_HEIGHT = 30;
-const COL_GAP = 12;
-const ROW_GAP = 14;
-const CELL_W = NODE_WIDTH + COL_GAP;
-const CELL_H = NODE_HEIGHT + ROW_GAP;
-// Space between generations, for the links to run through.
-const BAND_GAP = { vertical: 160, horizontal: 220 };
 const SWEEPS = 6;
 
 export type Band = {
@@ -133,19 +126,22 @@ export function orderBands(g: Graph): number[][] {
   return bands;
 }
 
-// Places the ordered bands for `orientation`, choosing how many nodes go on
+// Places the ordered bands for `orientation` and `look`, choosing how many nodes go on
 // a line so the whole is closest to `aspect` (width / height).
 export function layOut(
   g: Graph,
   bands: number[][],
   orientation: Orientation,
   aspect: number,
+  look: Look,
 ): TreeLayout {
   const vertical = orientation === 'vertical';
+  const cellW = look.nodeWidth + look.colGap;
+  const cellH = look.nodeHeight + look.rowGap;
   // Along a line, and from one line to the next.
-  const along = vertical ? CELL_W : CELL_H;
-  const across = vertical ? CELL_H : CELL_W;
-  const gap = BAND_GAP[orientation];
+  const along = vertical ? cellW : cellH;
+  const across = vertical ? cellH : cellW;
+  const gap = look.bandGap[orientation];
   const widest = Math.max(1, ...bands.map((b) => b.length));
 
   const shapeOf = (perLine: number) => {

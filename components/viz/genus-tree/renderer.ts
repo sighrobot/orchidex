@@ -1,5 +1,6 @@
 import { KINDS, type Graph, type Lineage } from './graph';
-import { NODE_HEIGHT, NODE_WIDTH, type TreeLayout } from './layout';
+import { layOut, type Orientation, type TreeLayout } from './layout';
+import { BOXES, type Look } from './looks';
 
 // Draws a genus tree on a canvas and handles panning, zooming and picking,
 // without a graph library: thousands of nodes and links stay smooth because
@@ -16,7 +17,26 @@ export const KIND_COLORS: Record<(typeof KINDS)[number], string> = {
 export const SEED_COLOR = 'rgb(218, 112, 214)';
 export const POLLEN_COLOR = 'rgb(232, 160, 40)';
 
-export type Theme = { fg: string; bg: string; edge: string };
+export type Theme = { fg: string; bg: string };
+
+// Colours mixed ahead of time, so the canvas fills and strokes opaque:
+// drawing tens of thousands of shapes with transparency is many times
+// slower. `t` is how much of `a` (as an opacity over `b` would give).
+const rgbOf = (c: string): number[] => {
+  if (c.startsWith('#')) {
+    const h = c.length === 4 ? c.replace(/\w/g, (d) => d + d) : c;
+    return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  }
+  return (c.match(/[\d.]+/g) ?? ['0', '0', '0']).slice(0, 3).map(Number);
+};
+export const mixColor = (a: string, b: string, t: number) => {
+  const x = rgbOf(a);
+  const y = rgbOf(b);
+  return `rgb(${x.map((v, i) => Math.round(y[i] + (v - y[i]) * t)).join(',')})`;
+};
+
+// How dark a link is, as an opacity of the text colour, before crowding.
+export const EDGE_ALPHA = 0.18;
 
 type Callbacks = {
   onSelect: (i: number | null) => void;
@@ -31,13 +51,11 @@ const MIN_LABEL_PX = 7;
 // Corners are rounded once a node is this many pixels tall.
 const MIN_ROUND_PX = 10;
 const FADED = 0.1;
-const MAX_ZOOM = 2.5;
+// Dots are named once their cell is this many pixels wide.
+const MIN_DOT_LABEL_CELL = 64;
+const MAX_DOT_PX = 18;
 const PADDING = 24;
 const CLICK_SLOP = 4;
-const HALF_W = NODE_WIDTH / 2;
-const HALF_H = NODE_HEIGHT / 2;
-// The hit-test grid's cell: about one node.
-const CELL = NODE_WIDTH;
 
 // Above this many nodes and links on screen, frames reuse a cached picture
 // of the scene while it moves, and redraw it sharp once still.
@@ -55,14 +73,20 @@ export class TreeCanvas {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private cb: Callbacks;
+  private look: Look;
   private g: Graph | null = null;
+  private bands: number[][] = [];
+  private orientation: Orientation = 'vertical';
   private layout: TreeLayout | null = null;
-  private theme: Theme = { fg: '#000', bg: '#fff', edge: 'rgba(0,0,0,0.18)' };
+  // The canvas shape the layout was made for, rounded.
+  private shape = 0;
+  private theme: Theme = { fg: '#000', bg: '#fff' };
   private fontFamily = 'sans-serif';
   private lit: Lineage | null = null;
   private focus = -1;
   private hover = -1;
   private labels: (string | undefined)[] = [];
+  private cuts = new Map<number, { room: number; text: string }>();
   private grid = new Map<number, number[]>();
 
   // Screen = world × k + (tx, ty), in CSS pixels.
@@ -96,7 +120,8 @@ export class TreeCanvas {
     at: 0,
   };
 
-  constructor(canvas: HTMLCanvasElement, cb: Callbacks) {
+  constructor(canvas: HTMLCanvasElement, cb: Callbacks, look: Look = BOXES) {
+    this.look = look;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.cb = cb;
@@ -127,9 +152,40 @@ export class TreeCanvas {
     c.removeEventListener('wheel', this.onWheel);
   }
 
-  setData(g: Graph, layout: TreeLayout) {
-    if (g !== this.g) this.labels = [];
+  private get HW() {
+    return this.look.nodeWidth / 2;
+  }
+
+  private get HH() {
+    return this.look.nodeHeight / 2;
+  }
+
+  // The hit-test grid's cell: about one node and its gap.
+  private get cell() {
+    return Math.max(
+      this.look.nodeWidth + this.look.colGap,
+      this.look.nodeHeight + this.look.rowGap,
+    );
+  }
+
+  setGraph(g: Graph, bands: number[][], orientation: Orientation) {
+    if (g !== this.g) {
+      this.labels = [];
+      this.cuts.clear();
+    }
     this.g = g;
+    this.bands = bands;
+    this.orientation = orientation;
+    this.relayout();
+  }
+
+  // Lays the tree out for the canvas's current shape.
+  private relayout() {
+    const g = this.g;
+    if (!g) return;
+    this.shape = shapeOf(this.aspect);
+    const layout = layOut(g, this.bands, this.orientation, Math.exp(this.shape), this.look);
+    const keep = !!this.lit;
     this.layout = layout;
     this.grid.clear();
     for (let i = 0; i < g.n; i++) {
@@ -138,9 +194,10 @@ export class TreeCanvas {
       if (cell) cell.push(i);
       else this.grid.set(key, [i]);
     }
-    this.moved = false;
     this.cache.valid = false;
-    this.fit(false);
+    // Keep the chosen lineage in view; otherwise show it all.
+    if (keep) this.frameNodes(this.lit!.nodes);
+    else this.fit(false);
   }
 
   setTheme(theme: Theme) {
@@ -181,10 +238,10 @@ export class TreeCanvas {
     let y1 = -Infinity;
     for (let i = 0; i < nodes.length; i++) {
       if (!nodes[i]) continue;
-      x0 = Math.min(x0, l.x[i] - HALF_W);
-      x1 = Math.max(x1, l.x[i] + HALF_W);
-      y0 = Math.min(y0, l.y[i] - HALF_H);
-      y1 = Math.max(y1, l.y[i] + HALF_H);
+      x0 = Math.min(x0, l.x[i] - this.HW);
+      x1 = Math.max(x1, l.x[i] + this.HW);
+      y0 = Math.min(y0, l.y[i] - this.HH);
+      y1 = Math.max(y1, l.y[i] + this.HH);
     }
     if (x0 === Infinity) return;
     this.moved = true;
@@ -207,8 +264,8 @@ export class TreeCanvas {
     // Room above for the band names.
     const top = PADDING + 20;
     const k = Math.min(
-      MAX_ZOOM,
-      1.5,
+      this.look.maxZoom,
+      this.look.maxFit,
       (this.w - 2 * PADDING) / bw,
       (this.h - top - PADDING) / bh,
     );
@@ -255,7 +312,7 @@ export class TreeCanvas {
   }
 
   private zoomAt(sx: number, sy: number, factor: number, animate = false) {
-    const k = Math.min(MAX_ZOOM, Math.max(this.minK, this.k * factor));
+    const k = Math.min(this.look.maxZoom, Math.max(this.minK, this.k * factor));
     const f = k / this.k;
     if (!animate) this.touch();
     this.go(k, sx - (sx - this.tx) * f, sy - (sy - this.ty) * f, animate);
@@ -276,7 +333,8 @@ export class TreeCanvas {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.cache.valid = false;
-    if (!this.moved) this.fit(false);
+    if (this.g && shapeOf(this.aspect) !== this.shape) this.relayout();
+    else if (!this.moved) this.fit(false);
     else this.draw();
   }
 
@@ -385,17 +443,24 @@ export class TreeCanvas {
       this.cb.onHover(
         i,
         l.x[i] * this.k + this.tx,
-        (l.y[i] - HALF_H) * this.k + this.ty,
+        (l.y[i] - this.half(this.k).hh) * this.k + this.ty,
       );
   }
 
   // Whether names are drawn at the current zoom.
   get labelled() {
-    return FONT_SIZE * this.k >= MIN_LABEL_PX;
+    return this.look.shape === 'dot'
+      ? this.dotLabels(this.k)
+      : FONT_SIZE * this.k >= MIN_LABEL_PX;
+  }
+
+  // Dots get names beneath once a cell is this wide on screen.
+  private dotLabels(k: number) {
+    return (this.look.nodeWidth + this.look.colGap) * k >= MIN_DOT_LABEL_CELL;
   }
 
   private cellKey(x: number, y: number) {
-    return Math.floor(x / CELL) * 1_000_003 + Math.floor(y / CELL);
+    return Math.floor(x / this.cell) * 1_000_003 + Math.floor(y / this.cell);
   }
 
   // The node under a screen point, or -1.
@@ -406,16 +471,16 @@ export class TreeCanvas {
     const y = (sy - this.ty) / this.k;
     // Small nodes get a few pixels' grace.
     const slack = 3 / this.k;
-    const cx = Math.floor(x / CELL);
-    const cy = Math.floor(y / CELL);
+    const cx = Math.floor(x / this.cell);
+    const cy = Math.floor(y / this.cell);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         const cell = this.grid.get((cx + dx) * 1_000_003 + (cy + dy));
         if (!cell) continue;
         for (const i of cell) {
           if (
-            Math.abs(l.x[i] - x) <= HALF_W + slack &&
-            Math.abs(l.y[i] - y) <= HALF_H + slack
+            Math.abs(l.x[i] - x) <= this.HW + slack &&
+            Math.abs(l.y[i] - y) <= this.HH + slack
           )
             return i;
         }
@@ -437,7 +502,7 @@ export class TreeCanvas {
   private label(ctx: CanvasRenderingContext2D, i: number) {
     let s = this.labels[i];
     if (s !== undefined) return s;
-    const room = NODE_WIDTH - 10;
+    const room = this.look.nodeWidth - 10;
     s = this.g!.epithets[i];
     if (ctx.measureText(s).width > room) {
       let lo = 0;
@@ -502,7 +567,7 @@ export class TreeCanvas {
       const stale =
         !c.valid ||
         (!this.interacting && (ratio !== 1 || c.tx !== this.tx || c.ty !== this.ty)) ||
-        (performance.now() - c.at > 250 && (ratio > 1.8 || ratio < 0.55));
+        (performance.now() - c.at > 400 && (ratio > 3 || ratio < 0.4));
       if (stale) this.renderCache();
       this.blit();
     }
@@ -572,10 +637,10 @@ export class TreeCanvas {
 
     // The world rectangle in view, grown by a node so links at the rim
     // still draw.
-    const vx0 = -tx / k - NODE_WIDTH;
-    const vy0 = -ty / k - NODE_WIDTH;
-    const vx1 = (w - tx) / k + NODE_WIDTH;
-    const vy1 = (h - ty) / k + NODE_WIDTH;
+    const vx0 = -tx / k - this.look.nodeWidth;
+    const vy0 = -ty / k - this.look.nodeWidth;
+    const vx1 = (w - tx) / k + this.look.nodeWidth;
+    const vy1 = (h - ty) / k + this.look.nodeWidth;
     const { x, y } = l;
     const vertical = l.orientation === 'vertical';
     const lit = this.lit;
@@ -583,6 +648,8 @@ export class TreeCanvas {
     ctx.setTransform(scale * k, 0, 0, scale * k, scale * tx, scale * ty);
 
     // Links: parent's outgoing side to child's incoming side.
+    // Links meet nodes at their drawn edge.
+    const { hw: ew, hh: eh } = this.half(k);
     let drawn = 0;
     const edgePath = (pick: (e: number) => boolean) => {
       const path = new Path2D();
@@ -590,10 +657,10 @@ export class TreeCanvas {
         if (!pick(e)) continue;
         const p = g.edgeParent[e];
         const c = g.edgeChild[e];
-        const ax = vertical ? x[p] : x[p] + HALF_W;
-        const ay = vertical ? y[p] + HALF_H : y[p];
-        const bx = vertical ? x[c] : x[c] - HALF_W;
-        const by = vertical ? y[c] - HALF_H : y[c];
+        const ax = vertical ? x[p] : x[p] + ew;
+        const ay = vertical ? y[p] + eh : y[p];
+        const bx = vertical ? x[c] : x[c] - ew;
+        const by = vertical ? y[c] - eh : y[c];
         if (
           (ax < vx0 && bx < vx0) ||
           (ax > vx1 && bx > vx1) ||
@@ -613,12 +680,11 @@ export class TreeCanvas {
     const crowd = (count: number) =>
       Math.max(MIN_EDGE_ALPHA, Math.min(1, Math.sqrt(CROWD / Math.max(1, count))));
     ctx.lineWidth = 1 / k;
-    ctx.strokeStyle = theme.edge;
+    const edgeColor = (t: number) => mixColor(theme.fg, theme.bg, EDGE_ALPHA * t);
     if (lit) {
       const path = edgePath((e) => !lit.edges[e]);
-      ctx.globalAlpha = 0.4 * crowd(drawn);
+      ctx.strokeStyle = edgeColor(0.4 * crowd(drawn));
       ctx.stroke(path);
-      ctx.globalAlpha = 1;
       ctx.lineWidth = 2.5 / k;
       ctx.strokeStyle = SEED_COLOR;
       ctx.stroke(edgePath((e) => !!lit.edges[e] && !!g.edgeSeed[e]));
@@ -626,19 +692,21 @@ export class TreeCanvas {
       ctx.stroke(edgePath((e) => !!lit.edges[e] && !g.edgeSeed[e]));
     } else {
       const path = edgePath(() => true);
-      ctx.globalAlpha = crowd(drawn);
+      ctx.strokeStyle = edgeColor(crowd(drawn));
       ctx.stroke(path);
-      ctx.globalAlpha = 1;
     }
 
     // Nodes, one path per kind (and per faded or not).
-    const round = NODE_HEIGHT * k >= MIN_ROUND_PX;
+    const round = this.look.nodeHeight * k >= MIN_ROUND_PX;
     const visible: number[] = [];
     for (let i = 0; i < g.n; i++) {
       if (x[i] < vx0 || x[i] > vx1 || y[i] < vy0 || y[i] > vy1) continue;
       visible.push(i);
     }
     const { hw, hh } = this.half(k);
+    const dot = this.look.shape === 'dot';
+    // Dots too small to show as round are drawn as squares, much faster.
+    const circle = dot && hw * k >= 1.5;
     const fill = (faded: boolean) => {
       KINDS.forEach((kind, ki) => {
         const path = new Path2D();
@@ -647,24 +715,28 @@ export class TreeCanvas {
           if (g.kinds[i] !== ki) continue;
           if (lit ? !lit.nodes[i] !== faded : faded) continue;
           any = true;
-          if (round) path.roundRect(x[i] - hw, y[i] - hh, 2 * hw, 2 * hh, 6);
+          if (circle) {
+            path.moveTo(x[i] + hw, y[i]);
+            path.arc(x[i], y[i], hw, 0, 2 * Math.PI);
+          } else if (round)
+            path.roundRect(x[i] - hw, y[i] - hh, 2 * hw, 2 * hh, 6);
           else path.rect(x[i] - hw, y[i] - hh, 2 * hw, 2 * hh);
         }
         if (!any) return;
-        ctx.fillStyle = KIND_COLORS[kind];
+        ctx.fillStyle = faded
+          ? mixColor(KIND_COLORS[kind], theme.bg, FADED)
+          : KIND_COLORS[kind];
         ctx.fill(path);
       });
     };
-    if (lit) {
-      ctx.globalAlpha = FADED;
-      fill(true);
-      ctx.globalAlpha = 1;
-    }
+    if (lit) fill(true);
     fill(false);
     this.outline(ctx, k, this.focus, 3);
 
-    // Names, once legible.
-    if (FONT_SIZE * k >= MIN_LABEL_PX) {
+    // Names: beneath dots once there's room, inside boxes once legible.
+    if (dot) {
+      if (this.dotLabels(k)) this.dotNames(ctx, scale, k, tx, ty, visible);
+    } else if (FONT_SIZE * k >= MIN_LABEL_PX) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'white';
@@ -681,8 +753,13 @@ export class TreeCanvas {
   }
 
   // Half a node's size at zoom k: at least a pixel, so a whole genus shows.
+  // Dots stop growing past MAX_DOT_PX: zooming in spreads them out instead.
   private half(k: number) {
-    return { hw: Math.max(HALF_W, 1 / k), hh: Math.max(HALF_H, 0.5 / k) };
+    if (this.look.shape === 'dot') {
+      const r = Math.max(Math.min(this.HW, MAX_DOT_PX / 2 / k), 1 / k);
+      return { hw: r, hh: r };
+    }
+    return { hw: Math.max(this.HW, 1 / k), hh: Math.max(this.HH, 0.5 / k) };
   }
 
   private outline(
@@ -697,10 +774,53 @@ export class TreeCanvas {
     ctx.lineWidth = width / k;
     ctx.strokeStyle = this.theme.fg;
     ctx.beginPath();
-    if (NODE_HEIGHT * k >= MIN_ROUND_PX)
+    if (this.look.shape === 'dot')
+      ctx.arc(x[i], y[i], hw + width / 2 / k, 0, 2 * Math.PI);
+    else if (this.look.nodeHeight * k >= MIN_ROUND_PX)
       ctx.roundRect(x[i] - hw, y[i] - hh, 2 * hw, 2 * hh, 6);
     else ctx.rect(x[i] - hw, y[i] - hh, 2 * hw, 2 * hh);
     ctx.stroke();
+  }
+
+  // Names beneath dots, in screen pixels, cut to their cell's width.
+  private dotNames(
+    ctx: CanvasRenderingContext2D,
+    scale: number,
+    k: number,
+    tx: number,
+    ty: number,
+    visible: number[],
+  ) {
+    const g = this.g!;
+    const { x, y } = this.layout!;
+    const lit = this.lit;
+    // Room per name, in steps so the cut names can be kept between frames.
+    const room =
+      Math.floor(((this.look.nodeWidth + this.look.colGap) * k - 6) / 8) * 8;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = this.theme.bg;
+    ctx.fillStyle = this.theme.fg;
+    for (const italic of [false, true]) {
+      ctx.font = `${italic ? 'italic ' : ''}11px ${this.fontFamily}`;
+      for (const i of visible) {
+        if ((g.kinds[i] <= 1) !== italic) continue; // species, natural
+        let cut = this.cuts.get(i);
+        if (!cut || cut.room !== room) {
+          cut = { room, text: fitText(ctx, g.epithets[i], room) };
+          this.cuts.set(i, cut);
+        }
+        const sx = x[i] * k + tx;
+        const sy = (y[i] + this.half(k).hh) * k + ty + 2;
+        ctx.globalAlpha = lit && !lit.nodes[i] ? FADED : 1;
+        ctx.strokeText(cut.text, sx, sy);
+        ctx.fillText(cut.text, sx, sy);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   // What changes without redrawing the scene: the outline under the
@@ -755,6 +875,26 @@ export class TreeCanvas {
     });
   }
 }
+
+// `text`, cut with an ellipsis to fit `room` pixels in ctx's font.
+export function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  room: number,
+) {
+  if (ctx.measureText(text).width <= room) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(text.slice(0, mid) + '…').width <= room) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo ? text.slice(0, lo).trimEnd() + '…' : '';
+}
+
+// The canvas's shape, rounded so small resizes don't redo the layout.
+const shapeOf = (aspect: number) => Math.round(Math.log(aspect) * 4) / 4;
 
 const fmt = new Intl.NumberFormat('en-US');
 const ordinal = (n: number) =>

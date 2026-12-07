@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Maximize, Minus, Plus, X } from 'lucide-react';
+import { Maximize, Minus, Pause, Plus, RotateCw, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { H2 } from 'components/layout';
@@ -16,7 +16,8 @@ import type { GenusTreeData } from 'lib/fetchers/genusTree';
 import type { Kind } from 'lib/types';
 
 import { buildGraph, KINDS, lineage } from './graph';
-import { layOut, orderBands, type Orientation } from './layout';
+import { orderBands, type Orientation } from './layout';
+import { BOXES, DOTS } from './looks';
 import {
   KIND_COLORS,
   POLLEN_COLOR,
@@ -24,6 +25,7 @@ import {
   TreeCanvas,
   type Theme,
 } from './renderer';
+import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
 
@@ -35,12 +37,8 @@ const LEGEND: { kind: Kind; label: string }[] = [
 ];
 
 const THEMES: Record<'light' | 'dark', Theme> = {
-  light: { fg: '#000', bg: '#fff', edge: 'rgba(0, 0, 0, 0.16)' },
-  dark: {
-    fg: DARK_COLORS.fg,
-    bg: DARK_COLORS.bg,
-    edge: 'rgba(255, 255, 255, 0.16)',
-  },
+  light: { fg: '#000', bg: '#fff' },
+  dark: { fg: DARK_COLORS.fg, bg: DARK_COLORS.bg },
 };
 
 const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
@@ -56,27 +54,86 @@ const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
   },
 ];
 
-// The URL keeps the orientation, so a link opens the tree as it was shared.
-const PARAM = 'layout';
+type View = 'boxes' | 'dots' | '3d' | '3d-year';
+
+const VIEWS: { value: View; label: string; title: string }[] = [
+  { value: 'boxes', label: 'Boxes', title: 'A named box per orchid' },
+  {
+    value: 'dots',
+    label: 'Dots',
+    title: 'A small dot per orchid; zoom in for names',
+  },
+  {
+    value: '3d',
+    label: '3D',
+    title: 'Generations as stacked plates; drag to turn',
+  },
+  {
+    value: '3d-year',
+    label: '3D by year',
+    title:
+      'Stacked plates, each orchid placed along a shared time axis by the year it was registered',
+  },
+];
+
+// The URL keeps the view and orientation, so a link opens the tree as it
+// was shared. Defaults are left out.
+const PARAMS = { orientation: 'layout', view: 'view' };
 
 const fmt = new Intl.NumberFormat('en-US');
 const plural = (n: number, one: string, many: string) =>
   `${fmt.format(n)} ${n === 1 ? one : many}`;
 
-// The canvas's shape, rounded so small resizes don't redo the layout.
-const bucket = (aspect: number) => Math.round(Math.log(aspect) * 4) / 4;
+const setParam = (name: string, value: string | null) => {
+  const url = new URL(window.location.href);
+  if (value === null) url.searchParams.delete(name);
+  else url.searchParams.set(name, value);
+  window.history.replaceState(window.history.state, '', url);
+};
+
+type TreeView = TreeCanvas | TreeCanvas3D;
+
+function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string; title: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div role='radiogroup' aria-label={label} className={style.segmented}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type='button'
+          role='radio'
+          aria-checked={value === o.value}
+          title={o.title}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 // Every orchid in a genus once, each linked to its seed parent and pollen
 // parent, in one band per generation.
 export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
   const { genus } = data;
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
-  const treeRef = React.useRef<TreeCanvas | null>(null);
+  const [tree, setTree] = React.useState<TreeView | null>(null);
   const theme = THEMES[useResolvedTheme()];
 
   const [orientation, setOrientation] =
     React.useState<Orientation>('vertical');
-  const [shape, setShape] = React.useState(bucket(1.6));
+  const [view, setView] = React.useState<View>('boxes');
+  const [spinning, setSpinning] = React.useState(false);
   const [selected, setSelected] = React.useState<number | null>(null);
   const [hovered, setHovered] = React.useState<{
     i: number;
@@ -89,64 +146,72 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
     [data.nodes, data.edges],
   );
   const bands = React.useMemo(() => orderBands(graph), [graph]);
-  const layout = React.useMemo(
-    () => layOut(graph, bands, orientation, Math.exp(shape)),
-    [graph, bands, orientation, shape],
-  );
   const lit = React.useMemo(
     () => (selected === null ? null : lineage(graph, selected)),
     [graph, selected],
   );
 
-  // The orientation from the URL, once on arrival.
+  // The view and orientation from the URL, once on arrival.
   React.useEffect(() => {
-    const value = new URLSearchParams(window.location.search).get(PARAM);
-    if (value === 'horizontal' || value === 'vertical') setOrientation(value);
+    const params = new URLSearchParams(window.location.search);
+    const o = params.get(PARAMS.orientation);
+    if (o === 'horizontal' || o === 'vertical') setOrientation(o);
+    const v = params.get(PARAMS.view);
+    if (v === 'dots' || v === '3d' || v === '3d-year') setView(v);
   }, []);
 
   const changeOrientation = (value: Orientation) => {
     setOrientation(value);
-    const url = new URL(window.location.href);
-    if (value === 'vertical') url.searchParams.delete(PARAM);
-    else url.searchParams.set(PARAM, value);
-    window.history.replaceState(window.history.state, '', url);
+    setParam(PARAMS.orientation, value === 'vertical' ? null : value);
   };
 
+  const changeView = (value: View) => {
+    setView(value);
+    setParam(PARAMS.view, value === 'boxes' ? null : value);
+  };
+
+  // A renderer for the view, on the same canvas.
   React.useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const tree = new TreeCanvas(canvas, {
-      onSelect: (i) => setSelected(i),
-      onHover: (i, x, y) => setHovered(i === null ? null : { i, x, y }),
-    });
-    treeRef.current = tree;
-    const observer = new ResizeObserver(() => setShape(bucket(tree.aspect)));
-    observer.observe(canvas);
-    return () => {
-      observer.disconnect();
-      tree.destroy();
-      treeRef.current = null;
+    const callbacks = {
+      onSelect: (i: number | null) => setSelected(i),
+      onHover: (i: number | null, x: number, y: number) =>
+        setHovered(i === null ? null : { i, x, y }),
+      onSpin: setSpinning,
     };
-  }, []);
+    const next =
+      view === '3d' || view === '3d-year'
+        ? new TreeCanvas3D(
+            canvas,
+            callbacks,
+            view === '3d-year' ? 'date' : 'grid',
+          )
+        : new TreeCanvas(canvas, callbacks, view === 'dots' ? DOTS : BOXES);
+    setTree(next);
+    setHovered(null);
+    setSpinning(false);
+    return () => next.destroy();
+  }, [view]);
 
-  // A new layout moves everything: keep the chosen lineage in view. Only on
-  // a new layout, not on a new selection.
-  const litRef = React.useRef(lit);
-  litRef.current = lit;
-  React.useEffect(() => {
-    treeRef.current?.setData(graph, layout);
-    if (litRef.current) treeRef.current?.frameNodes(litRef.current.nodes);
-  }, [graph, layout]);
-
-  React.useEffect(() => treeRef.current?.setTheme(theme), [theme]);
+  // Theme and lineage first, so a new layout can frame the lineage.
+  React.useEffect(() => tree?.setTheme(theme), [tree, theme]);
   React.useEffect(
-    () => treeRef.current?.setLineage(lit, selected ?? -1),
-    [lit, selected],
+    () => tree?.setLineage(lit, selected ?? -1),
+    [tree, lit, selected],
   );
+  React.useEffect(
+    () => tree?.setGraph(graph, bands, orientation),
+    [tree, graph, bands, orientation],
+  );
+
+  const toggleSpin = () => {
+    if (tree instanceof TreeCanvas3D) tree.setSpin(!spinning);
+  };
 
   const find = (i: number) => {
     setSelected(i);
-    treeRef.current?.frameNodes(lineage(graph, i).nodes);
+    tree?.frameNodes(lineage(graph, i).nodes);
   };
 
   const clear = () => setSelected(null);
@@ -174,32 +239,30 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
           />
         }
         secondary={
-          <div
-            role='radiogroup'
-            aria-label='Orientation'
-            className={style.segmented}
-          >
-            {ORIENTATIONS.map((o) => (
-              <button
-                key={o.value}
-                type='button'
-                role='radio'
-                aria-checked={orientation === o.value}
-                title={o.title}
-                onClick={() => changeOrientation(o.value)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
+          <>
+            <Segmented<View>
+              label='View'
+              options={VIEWS}
+              value={view}
+              onChange={changeView}
+            />
+            <Segmented<Orientation>
+              label='Orientation'
+              options={ORIENTATIONS}
+              value={orientation}
+              onChange={changeOrientation}
+            />
+          </>
         }
       />
 
       <p className={style.summary}>
         {plural(data.hybrids, 'hybrid', 'hybrids')} over{' '}
-        {plural(layout.bands.length - 1, 'generation', 'generations')}, bred
+        {plural(bands.length - 1, 'generation', 'generations')}, bred
         from {fmt.format(wild)} species and natural hybrids. Each orchid
         appears once. Click one to light up its ancestors and descendants.
+        {(view === '3d' || view === '3d-year') &&
+          ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
       </p>
 
       <ul className={style.legend}>
@@ -227,10 +290,10 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
           className={style.canvas}
           ref={canvasRef}
           role='img'
-          aria-label={`Genus tree of ${genus}: ${plural(graph.n, 'orchid', 'orchids')} in ${layout.bands.length} bands, ${orientation}`}
+          aria-label={`Genus tree of ${genus}: ${plural(graph.n, 'orchid', 'orchids')} in ${bands.length} bands, ${orientation}`}
         />
 
-        {hovered && !treeRef.current?.labelled && (
+        {hovered && !tree?.labelled && (
           <div
             className={style.tooltip}
             style={{ left: hovered.x, top: hovered.y }}
@@ -246,7 +309,7 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
             size='icon'
             aria-label='Zoom in'
             title='Zoom in'
-            onClick={() => treeRef.current?.zoomBy(1.6)}
+            onClick={() => tree?.zoomBy(1.6)}
           >
             <Plus />
           </Button>
@@ -255,7 +318,7 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
             size='icon'
             aria-label='Zoom out'
             title='Zoom out'
-            onClick={() => treeRef.current?.zoomBy(1 / 1.6)}
+            onClick={() => tree?.zoomBy(1 / 1.6)}
           >
             <Minus />
           </Button>
@@ -264,10 +327,22 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
             size='icon'
             aria-label='Show the whole tree'
             title='Show the whole tree'
-            onClick={() => treeRef.current?.fit()}
+            onClick={() => tree?.fit()}
           >
             <Maximize />
           </Button>
+          {(view === '3d' || view === '3d-year') && (
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label={spinning ? 'Stop turning' : 'Turn slowly'}
+              title={spinning ? 'Stop turning' : 'Turn slowly'}
+              aria-pressed={spinning}
+              onClick={toggleSpin}
+            >
+              {spinning ? <Pause /> : <RotateCw />}
+            </Button>
+          )}
         </div>
 
         {selected !== null && lit && (
