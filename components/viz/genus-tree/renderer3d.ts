@@ -41,6 +41,12 @@ const CROWD = 4000;
 const MIN_EDGE_ALPHA = 0.1;
 // Names show beside dots this many pixels wide or more.
 const MIN_NAMED_DOT = 16;
+// In the plain 3D view a dot is never drawn wider than this many pixels:
+// a small genus's plates are small, so the tree is zoomed far in and its
+// world-sized dots would be huge. Names still follow the uncapped size.
+const MAX_DOT_PX = 14;
+// Dots this wide on screen read as dots; see frameNodes.
+const READABLE_DOT_PX = 6;
 const MAX_NAMES = 600;
 // The lineage is named when it's no bigger than this.
 const MAX_LINEAGE_NAMES = 80;
@@ -743,15 +749,20 @@ export class TreeCanvas3D {
     }
     if (x0 === Infinity) return 0;
     const pad = PADDING * 3;
-    // From the side, a tall stack runs up to three canvases past the
-    // edges along it, to ride through, rather than shrink to a sliver.
+    // From the side, a tall stack may run up to three canvases past the
+    // edges along it, to ride through, rather than shrink to a sliver: only
+    // as far as it takes for its dots to be READABLE_DOT_PX wide. A stack
+    // whose dots read already just fits.
     const side = !this.flat && this.ortho === 0;
-    const along = side ? 3 : 1;
     const vertical = this.orientation === 'vertical';
+    const fitX = (this.w - 2 * pad) / Math.max(1, x1 - x0);
+    const fitY = (this.h - 2 * pad) / Math.max(1, y1 - y0);
+    const [fitAlong, fitAcross] = vertical ? [fitY, fitX] : [fitX, fitY];
+    const readable = READABLE_DOT_PX / ((DOT * this.focal) / this.dist);
     const z = Math.min(
       maxFit,
-      ((this.w - 2 * pad) * (vertical ? 1 : along)) / Math.max(1, x1 - x0),
-      ((this.h - 2 * pad) * (vertical ? along : 1)) / Math.max(1, y1 - y0),
+      fitAcross,
+      side ? Math.max(fitAlong, Math.min(3 * fitAlong, readable)) : fitAlong,
     );
     this.go(z, -((x0 + x1) / 2) * z, -((y0 + y1) / 2) * z, animate);
     return z;
@@ -1089,12 +1100,7 @@ export class TreeCanvas3D {
     this.hover = i;
     this.request();
     if (i < 0) this.cb.onHover(null, 0, 0);
-    else
-      this.cb.onHover(
-        i,
-        this.sx[i],
-        this.sy[i] - Math.max(3, (DOT / 2) * this.ss[i]),
-      );
+    else this.cb.onHover(i, this.sx[i], this.sy[i] - Math.max(3, this.dotR(i)));
   }
 
   // The nearest node to the camera under a screen point, or -1.
@@ -1105,7 +1111,7 @@ export class TreeCanvas3D {
     let bestD = Infinity;
     for (let i = 0; i < g.n; i++) {
       if (this.sd[i] <= 0 || (this.lit && !this.lit.nodes[i])) continue;
-      const r = Math.max(4, (DOT / 2) * this.ss[i] + 2);
+      const r = Math.max(4, this.dotR(i) + 2);
       const dx = this.sx[i] - px;
       const dy = this.sy[i] - py;
       if (dx * dx + dy * dy <= r * r && this.sd[i] < bestD) {
@@ -1473,7 +1479,7 @@ export class TreeCanvas3D {
       let any = false;
       for (const i of members) {
         if (g.kinds[i] !== ki || sd[i] <= 0) continue;
-        const r = (DOT / 2) * ss[i];
+        const r = this.dotR(i);
         if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r)
           continue;
         any = true;
@@ -1486,7 +1492,7 @@ export class TreeCanvas3D {
           const q = Math.max(0.75, r);
           path.rect(sx[i] - q, sy[i] - q, 2 * q, 2 * q);
         }
-        if (named && 2 * r >= MIN_NAMED_DOT && named.length < MAX_NAMES)
+        if (named && DOT * ss[i] >= MIN_NAMED_DOT && named.length < MAX_NAMES)
           named.push(i);
       }
       if (!any) return;
@@ -1498,7 +1504,7 @@ export class TreeCanvas3D {
     let any = false;
     for (const i of members) {
       if (!g.flags[i] || sd[i] <= 0) continue;
-      const r = (DOT / 2) * ss[i];
+      const r = this.dotR(i);
       if (r < 2.5) continue;
       if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r) continue;
       any = true;
@@ -1512,6 +1518,12 @@ export class TreeCanvas3D {
     }
   }
 
+  // A dot's radius on screen, in pixels.
+  private dotR(i: number) {
+    const r = (DOT / 2) * this.ss[i];
+    return this.arrangement === 'grid' ? Math.min(r, MAX_DOT_PX / 2) : r;
+  }
+
   private ring(i: number, width: number) {
     if (i < 0 || this.sd[i] <= 0) return;
     const { ctx } = this;
@@ -1521,7 +1533,7 @@ export class TreeCanvas3D {
     ctx.arc(
       this.sx[i],
       this.sy[i],
-      Math.max(3, (DOT / 2) * this.ss[i]) + width / 2,
+      Math.max(3, this.dotR(i)) + width / 2,
       0,
       2 * Math.PI,
     );
@@ -1570,7 +1582,7 @@ export class TreeCanvas3D {
       for (const i of list) {
         if (g.kinds[i] <= 1 !== italic || this.sd[i] <= 0) continue;
         const text = fitText(ctx, g.epithets[i], 140);
-        const x = sx[i] + Math.max(3, (DOT / 2) * ss[i]) + 4;
+        const x = sx[i] + Math.max(3, this.dotR(i)) + 4;
         const tw = ctx.measureText(text).width;
         if (!free(x, sy[i] - 7, x + tw, sy[i] + 7)) continue;
         ctx.strokeText(text, x, sy[i]);
