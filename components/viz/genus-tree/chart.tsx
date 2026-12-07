@@ -2,7 +2,16 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Maximize, Minus, Pause, Plus, RotateCw, X } from 'lucide-react';
+import {
+  Disc3,
+  Layers,
+  Maximize,
+  Minus,
+  Pause,
+  Plus,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
@@ -176,6 +185,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
   const [view, setView] = React.useState<View>('boxes');
   const [spinning, setSpinning] = React.useState(false);
+  const [flat, setFlat] = React.useState(false);
   const [selected, setSelected] = React.useState<number | null>(null);
   const [hovered, setHovered] = React.useState<{
     i: number;
@@ -221,6 +231,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       onHover: (i: number | null, x: number, y: number) =>
         setHovered(i === null ? null : { i, x, y }),
       onSpin: setSpinning,
+      onFlat: setFlat,
     };
     const next = IN_3D.includes(view)
       ? new TreeCanvas3D(
@@ -236,6 +247,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setTree(next);
     setHovered(null);
     setSpinning(false);
+    setFlat(false);
     return () => next.destroy();
   }, [view]);
 
@@ -248,6 +260,10 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   React.useEffect(() => {
     if (data) tree?.setGraph(graph, bands, orientation);
   }, [tree, data, graph, bands, orientation]);
+
+  const toggleFlat = () => {
+    if (tree instanceof TreeCanvas3D) tree.setFlat(!flat);
+  };
 
   const toggleSpin = () => {
     if (tree instanceof TreeCanvas3D) tree.setSpin(!spinning);
@@ -409,6 +425,26 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           >
             <Maximize />
           </Button>
+          {view === '3d-year' && (
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label={
+                flat
+                  ? 'Spread the generations apart'
+                  : 'Look straight down, every generation in one disc'
+              }
+              title={
+                flat
+                  ? 'Spread the generations apart'
+                  : 'Look straight down, every generation in one disc'
+              }
+              aria-pressed={flat}
+              onClick={toggleFlat}
+            >
+              {flat ? <Layers /> : <Disc3 />}
+            </Button>
+          )}
           {IN_3D.includes(view) && (
             <Button
               variant='outline'

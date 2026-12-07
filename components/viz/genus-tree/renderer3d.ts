@@ -24,6 +24,7 @@ type Callbacks = {
   onSelect: (i: number | null) => void;
   onHover: (i: number | null, x: number, y: number) => void;
   onSpin?: (on: boolean) => void;
+  onFlat?: (on: boolean) => void;
 };
 
 // Spacing of dots on a plate, and their size, in world units.
@@ -54,6 +55,10 @@ const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
 
 // The vertical view's tilt for tree rings.
 const RING_PITCH = 0.75;
+// The top view's distance, as a multiple of the usual: far enough that
+// plates nearer the camera are drawn barely bigger, so they line up.
+const FLAT_DIST = 40;
+const FLAT_MS = 700;
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
@@ -173,6 +178,13 @@ export class TreeCanvas3D {
   private anim = 0;
   private spinFrame = 0;
   private spinning = false;
+  // Seen from straight above (or along), the plates on top of each other,
+  // from far enough that they line up; and the distance otherwise.
+  private flat = false;
+  // 0 to 1: how far depth is ignored, so from straight above every plate
+  // is drawn the same size and a place on one lines up with all the others.
+  private ortho = 0;
+  private baseDist = 1;
   private interacting = false;
   private idle = 0;
   private pointers = new Map<number, { x: number; y: number }>();
@@ -230,11 +242,10 @@ export class TreeCanvas3D {
     this.g = g;
     this.orientation = orientation;
     this.layOut(bands);
-    const view = VIEWS[orientation];
+    if (this.flat && !this.time) this.setFlat(false, false);
+    const view = this.flat ? this.topView() : this.sideView();
     this.yaw = view.yaw;
-    // Discs read as rings when seen more from above.
-    this.pitch =
-      this.time && orientation === 'vertical' ? RING_PITCH : view.pitch;
+    this.pitch = view.pitch;
     if (this.lit) this.frameNodes(this.lit.nodes, false);
     else this.fit(false);
   }
@@ -266,7 +277,8 @@ export class TreeCanvas3D {
       r = Math.max(r, Math.hypot(this.wx[i], this.wy[i], this.wz[i]));
     this.radius = r;
     // Far enough for a gentle perspective.
-    this.dist = r * 2.6;
+    this.baseDist = r * 2.6;
+    this.dist = this.flat ? this.baseDist * FLAT_DIST : this.baseDist;
   }
 
   // The generation axis and a plate's two axes, as world coordinates. In
@@ -358,20 +370,17 @@ export class TreeCanvas3D {
     if (first === Infinity) return null;
     const span = last - first + 1;
 
-    // The most orchids one plate has in each year, and with no date.
+    // Orchids in each year, and with no date, over every plate: a year's
+    // rings hold all of them, so seen from straight above, with the plates
+    // on top of each other, no two orchids share a place.
     const most = new Int32Array(span);
     let undatedMost = 0;
-    for (const band of bands) {
-      const per = new Int32Array(span);
-      let undated = 0;
+    for (const band of bands)
       for (const i of band) {
         const y = years[i];
-        if (y === null) undated++;
-        else per[y - first]++;
+        if (y === null) undatedMost++;
+        else most[y - first]++;
       }
-      for (let t = 0; t < span; t++) most[t] = Math.max(most[t], per[t]);
-      undatedMost = Math.max(undatedMost, undated);
-    }
 
     // Each year's rings of dots: their radii and how many dots each holds.
     const core = undatedMost
@@ -404,6 +413,10 @@ export class TreeCanvas3D {
     );
     const at = (b: number, i: number, radius: number, angle: number) =>
       this.put(i, b, radius * Math.cos(angle), radius * Math.sin(angle));
+    // Places taken so far, over all plates: in the core, and on each ring.
+    let cored = 0;
+    const fill = rings.map((yr) => yr.map(() => 0));
+    const taken = rings.map((yr) => yr.map(({ cap }) => new Uint8Array(cap)));
 
     return bands.map((band, generation) => {
       const b = this.bandAt(generation, bands.length, gap);
@@ -417,31 +430,32 @@ export class TreeCanvas3D {
         if (y === null) undated.push(i);
         else byYear[y - first].push(i);
       }
-      undated.forEach((i, k) =>
-        at(b, i, PACK * Math.sqrt(k + 0.5), k * GOLDEN),
-      );
+      for (const i of undated) {
+        const k = cored++;
+        at(b, i, PACK * Math.sqrt(k + 0.5), k * GOLDEN);
+      }
       byYear.forEach((members, t) => {
-        // Shared out over the year's rings by room, so every ring spans
-        // the band's whole order; on each, the slot nearest an orchid's
-        // angle that's still free.
+        // Each to the ring with the most room left, so every ring spans
+        // the band's whole order; on it, the free slot nearest the
+        // orchid's angle.
         const yr = rings[t];
-        const on: number[][] = yr.map(() => []);
         for (const i of members) {
-          let pick = 0;
-          for (let j = 1; j < yr.length; j++)
-            if (on[j].length / yr[j].cap < on[pick].length / yr[pick].cap)
+          let pick = -1;
+          for (let j = 0; j < yr.length; j++)
+            if (
+              fill[t][j] < yr[j].cap &&
+              (pick < 0 ||
+                fill[t][j] / yr[j].cap < fill[t][pick] / yr[pick].cap)
+            )
               pick = j;
-          on[pick].push(i);
+          const { r: radius, cap } = yr[pick];
+          fill[t][pick]++;
+          const free = taken[t][pick];
+          let slot = Math.round(rank.get(i)! * cap) % cap;
+          while (free[slot]) slot = (slot + 1) % cap;
+          free[slot] = 1;
+          at(b, i, radius, (slot / cap) * 2 * Math.PI);
         }
-        yr.forEach(({ r: radius, cap }, j) => {
-          const taken = new Uint8Array(cap);
-          for (const i of on[j]) {
-            let slot = Math.round(rank.get(i)! * cap) % cap;
-            while (taken[slot]) slot = (slot + 1) % cap;
-            taken[slot] = 1;
-            at(b, i, radius, (slot / cap) * 2 * Math.PI);
-          }
-        });
       });
       // The first plate, mostly undated species in the core, needs no
       // plate drawn under it; its name sits by the core.
@@ -673,8 +687,11 @@ export class TreeCanvas3D {
 
   // --- view ----------------------------------------------------------------
 
+  // Pixels per world unit at the tree's centre, before zoom, are the same
+  // however far the camera stands: backing off (the top view) flattens
+  // the perspective without shrinking the tree.
   private get focal() {
-    return Math.min(this.w, this.h) || 600;
+    return ((Math.min(this.w, this.h) || 600) * this.dist) / this.baseDist;
   }
 
   // Pixels per world unit at the tree's centre.
@@ -726,7 +743,99 @@ export class TreeCanvas3D {
   }
 
   // Turns the tree slowly until it's touched or turned off.
+  // The usual three-quarter view for the orientation.
+  private sideView() {
+    const view = VIEWS[this.orientation];
+    // Discs read as rings when seen more from above.
+    const pitch =
+      this.time && this.orientation === 'vertical' ? RING_PITCH : view.pitch;
+    return { yaw: view.yaw, pitch, dist: this.baseDist };
+  }
+
+  // Straight down the generations, the first nearest: the plates collapse
+  // into one disc. From far off, so nearer plates aren't drawn bigger.
+  private topView() {
+    return this.orientation === 'vertical'
+      ? { yaw: this.yaw, pitch: Math.PI / 2, dist: this.baseDist * FLAT_DIST }
+      : { yaw: -Math.PI / 2, pitch: 0, dist: this.baseDist * FLAT_DIST };
+  }
+
+  get canFlatten() {
+    return !!this.time;
+  }
+
+  // Turns to look straight down the stack, every generation collapsed
+  // into one disc of rings, or back to the stack.
+  setFlat(on: boolean, animate = true) {
+    if (on && !this.time) return;
+    if (this.spinning) this.setSpin(false);
+    this.flat = on;
+    this.cb.onFlat?.(on);
+    if (!this.g || !this.w) return;
+    const to = on ? this.topView() : this.sideView();
+    // Where the camera ends up: frame the tree from there.
+    const from = {
+      ortho: this.ortho,
+      yaw: this.yaw,
+      pitch: this.pitch,
+      dist: this.dist,
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+    };
+    this.ortho = on ? 1 : 0;
+    this.yaw = to.yaw;
+    this.pitch = to.pitch;
+    this.dist = to.dist;
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
+    const nodes = this.lit?.nodes ?? new Uint8Array(this.g.n).fill(1);
+    this.frameNodes(nodes, false, this.lit ? MAX_FIT : 1.6);
+    const end = {
+      ...to,
+      ortho: on ? 1 : 0,
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+    };
+    if (
+      !animate ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      this.request();
+      return;
+    }
+    Object.assign(this, from);
+    cancelAnimationFrame(this.anim);
+    const start = performance.now();
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+    const step = (now: number) => {
+      const t = ease(Math.min(1, (now - start) / FLAT_MS));
+      this.ortho = lerp(from.ortho, end.ortho, t);
+      this.yaw = lerp(from.yaw, end.yaw, t);
+      this.pitch = lerp(from.pitch, end.pitch, t);
+      this.dist = Math.exp(lerp(Math.log(from.dist), Math.log(end.dist), t));
+      this.zoom = Math.exp(lerp(Math.log(from.zoom), Math.log(end.zoom), t));
+      this.panX = lerp(from.panX, end.panX, t);
+      this.panY = lerp(from.panY, end.panY, t);
+      this.touch();
+      this.draw();
+      if (t < 1) this.anim = requestAnimationFrame(step);
+    };
+    this.anim = requestAnimationFrame(step);
+  }
+
+  // Turning the tree by hand leaves the top view, keeping its size.
+  private leaveFlat() {
+    this.flat = false;
+    this.ortho = 0;
+    this.cb.onFlat?.(false);
+    this.dist = this.baseDist;
+  }
+
   setSpin(on: boolean) {
+    if (on && this.flat) this.leaveFlat();
     this.spinning = on;
     this.cb.onSpin?.(on);
     cancelAnimationFrame(this.spinFrame);
@@ -827,7 +936,7 @@ export class TreeCanvas3D {
       const y2 = wy[i] * cp + z1 * sp;
       const d = dist + (z1 * cp - wy[i] * sp);
       sd[i] = d;
-      const s = f / d;
+      const s = f / (d + (dist - d) * this.ortho);
       ss[i] = s;
       sx[i] = cx + x1 * s;
       sy[i] = cy - y2 * s;
@@ -843,7 +952,7 @@ export class TreeCanvas3D {
     const z1 = -x * syw + z * cyw;
     const y2 = y * cp + z1 * sp;
     const d = this.dist + (z1 * cp - y * sp);
-    const s = (this.focal * this.zoom) / d;
+    const s = (this.focal * this.zoom) / (d + (this.dist - d) * this.ortho);
     return {
       x: this.w / 2 + this.panX + x1 * s,
       y: this.h / 2 + this.panY - y2 * s,
@@ -914,6 +1023,7 @@ export class TreeCanvas3D {
       this.panX += dx;
       this.panY += dy;
     } else {
+      if (this.flat) this.leaveFlat();
       this.yaw += dx * 0.008;
       this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.006));
     }
@@ -1063,6 +1173,7 @@ export class TreeCanvas3D {
     const named: number[] = [];
     const plateFill = mixColor(theme.fg, theme.bg, 0.06);
     const timeline = this.arrangement === 'timeline';
+    let ringsDrawn = false;
     for (const { p } of order) {
       if (p.bare) {
         this.dots(p.members, lit, named);
@@ -1073,6 +1184,21 @@ export class TreeCanvas3D {
       ctx.beginPath();
       c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
       ctx.closePath();
+      // From the top, the plates are one disc: its outline and rings once,
+      // under every dot, and no fills to grey it over.
+      if (this.flat) {
+        if (!ringsDrawn) {
+          ctx.globalAlpha = 0.25;
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = theme.fg;
+          ctx.stroke();
+          this.yearLines(p);
+          ringsDrawn = true;
+        }
+        ctx.globalAlpha = 1;
+        this.dots(p.members, lit, named);
+        continue;
+      }
       // One fill: the background, tinted, over most of what's behind. A
       // timeline's outlines only mark the years, faintly.
       if (timeline) {
@@ -1110,7 +1236,9 @@ export class TreeCanvas3D {
     this.ring(this.hover, 1.5);
     this.ring(this.focus, 3);
     this.names(named);
-    this.plateNames(order.map((o) => o.p));
+    // From the top the plates' names would sit on top of each other.
+    if (this.flat) this.nameBoxes.length = 0;
+    else this.plateNames(order.map((o) => o.p));
     if (this.time) this.yearTicks();
     if (this.axis) this.axisTicks(false);
   }
