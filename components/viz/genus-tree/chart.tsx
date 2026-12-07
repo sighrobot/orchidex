@@ -329,7 +329,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             {view === '3d-year' &&
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
             {view === 'timeline' &&
-              ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a disc filled from the middle; species and others with no date come first.'}
+              ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a ring as wide as it is busy; species and others with no date come first.'}
             {IN_3D.includes(view) &&
               ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
           </>

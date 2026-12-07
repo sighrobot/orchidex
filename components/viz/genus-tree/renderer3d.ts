@@ -64,10 +64,14 @@ export type Arrangement = 'grid' | 'date' | 'timeline';
 
 // Along the timeline: the undated disc sits this many years before the
 // first, a faint outline marks each block of this many years, and the
-// trunk is at most this tall for its width.
+// trunk is this tall for its width, unless years a dot apart need more.
 const UNDATED_YEARS = 6;
 const BLOCK_YEARS = 5;
-const TIMELINE_ASPECT = 2.2;
+const TIMELINE_ASPECT = 1.4;
+// Room between orchids around a timeline's year rings.
+const TIMELINE_SPACING = SPACING * 1.4;
+// Lineage links over the rest: see-through enough to show what's behind.
+const LIT_EDGE_ALPHA = 0.6;
 
 // Points around a disc's edge and a year ring.
 const ROUND = 72;
@@ -433,8 +437,8 @@ export class TreeCanvas3D {
   }
 
   // Every orchid by the year it was registered alone, oldest at the top
-  // (vertical) or the left (horizontal), generations mixed: each year a
-  // thin disc of rings, filled from the middle, an orchid's place around
+  // (vertical) or the left (horizontal), generations mixed: each year one
+  // to three rings as wide as the year is busy, an orchid's place around
   // them following its place in its band's order so parents and children
   // face the same way. Orchids with no date (species, natural hybrids) make
   // a disc before the first year. A faint outline marks every five years.
@@ -462,34 +466,69 @@ export class TreeCanvas3D {
         groups.get(y)!.push(i);
       }
 
-    // Each group's rings, and the widest.
-    const ringsFor = (n: number) => {
+    // A dated year's orchids sit on a few rings at its disc's edge, so a
+    // disc widens with its count and busy years flare out rather than
+    // pile up; the undated disc is filled from the middle.
+    const ringsFor = (n: number, filled: boolean) => {
+      const S = TIMELINE_SPACING;
+      const capOf = (r: number) =>
+        Math.max(1, Math.floor((2 * Math.PI * r) / S));
       const out: { r: number; cap: number }[] = [];
-      for (let placed = 0; placed < n; ) {
-        const r = (out.length + 0.5) * SPACING;
-        const cap = Math.max(1, Math.floor((2 * Math.PI * r) / SPACING));
-        out.push({ r, cap });
-        placed += cap;
+      if (filled) {
+        for (let placed = 0; placed < n; ) {
+          const r = (out.length + 0.5) * S;
+          out.push({ r, cap: capOf(r) });
+          placed += capOf(r);
+        }
+        return out;
       }
+      const k = n > 120 ? 3 : n > 30 ? 2 : 1;
+      // The smallest outer radius whose k rings hold them all.
+      let r = Math.max(
+        (k - 0.5) * S,
+        (n * S) / (2 * Math.PI * k) + ((k - 1) * S) / 2,
+      );
+      const room = (r: number) => {
+        let c = 0;
+        for (let j = 0; j < k; j++) c += capOf(r - j * S);
+        return c;
+      };
+      while (room(r) < n) r += S / 4;
+      for (let j = 0; j < k; j++)
+        out.push({ r: r - j * S, cap: capOf(r - j * S) });
       return out;
     };
+    const ringsOf = new Map<number | null, { r: number; cap: number }[]>();
     let widest = SPACING;
-    groups.forEach((m) => {
-      const rings = ringsFor(m.length);
-      widest = Math.max(widest, rings[rings.length - 1].r + SPACING / 2);
+    groups.forEach((m, y) => {
+      const rings = ringsFor(m.length, y === null);
+      ringsOf.set(y, rings);
+      if (y !== null)
+        widest = Math.max(
+          widest,
+          Math.max(...rings.map((q) => q.r)) + TIMELINE_SPACING / 2,
+        );
     });
 
-    // Steps from the undated disc to the last year, spaced so the trunk is
-    // no taller than TIMELINE_ASPECT times as wide, and no tighter than a
-    // fraction of a dot.
+    // Steps from the undated disc to the last year: at least a dot apart,
+    // so years don't run into each other, and otherwise spaced so the
+    // trunk is TIMELINE_ASPECT times as tall as it is wide. Where a dot
+    // apart is already taller than that, the dated rings widen to match,
+    // spreading their orchids out.
     const hasUndated = groups.has(null);
-    const steps = last - first + (hasUndated ? UNDATED_YEARS : 0);
+    const steps = Math.max(1, last - first + (hasUndated ? UNDATED_YEARS : 0));
+    const minGap = DOT * 1.15;
+    const spread = Math.max(
+      1,
+      (steps * minGap) / (TIMELINE_ASPECT * 2 * widest),
+    );
+    if (spread > 1)
+      ringsOf.forEach((rings, y) => {
+        if (y !== null) rings.forEach((q) => (q.r *= spread));
+      });
     const gap = Math.max(
-      SPACING * 0.35,
-      Math.min(
-        SPACING * 2,
-        (TIMELINE_ASPECT * 2 * widest) / Math.max(1, steps),
-      ),
+      minGap,
+      Math.min(SPACING * 6, (TIMELINE_ASPECT * 2 * widest * spread) / steps),
     );
     const offset = hasUndated ? UNDATED_YEARS : 0;
     const bOf = (y: number | null) =>
@@ -498,8 +537,8 @@ export class TreeCanvas3D {
     const outer = new Map<number | null, number>();
     groups.forEach((members, y) => {
       const b = bOf(y);
-      const rings = ringsFor(members.length);
-      outer.set(y, rings[rings.length - 1].r + SPACING / 2);
+      const rings = ringsOf.get(y)!;
+      outer.set(y, Math.max(...rings.map((q) => q.r)) + TIMELINE_SPACING / 2);
       // Shared out over the rings by room; on each, the slot nearest an
       // orchid's angle that's still free.
       const on: number[][] = rings.map(() => []);
@@ -1034,10 +1073,12 @@ export class TreeCanvas3D {
     // The lineage over everything.
     if (lit) {
       ctx.lineWidth = 1.25;
+      ctx.globalAlpha = LIT_EDGE_ALPHA;
       ctx.strokeStyle = SEED_COLOR;
       ctx.stroke(edgePath((e) => !!lit.edges[e] && !!g.edgeSeed[e], 1));
       ctx.strokeStyle = POLLEN_COLOR;
       ctx.stroke(edgePath((e) => !!lit.edges[e] && !g.edgeSeed[e], 1));
+      ctx.globalAlpha = 1;
       const members: number[] = [];
       for (let i = 0; i < g.n; i++) if (lit.nodes[i]) members.push(i);
       this.dots(members, null, null);
