@@ -17,9 +17,9 @@ import {
 // nearer ones veil what's behind, and a large tree draws a sample of its
 // links while it moves, all of them once still.
 //
-// Seen from one fixed angle, or straight down the stack (setFlat): drag
-// (or two fingers) to move it across the screen, wheel or pinch to zoom.
-// It never tilts by hand, so the stack stays on its axis.
+// Drag to move it across the screen; cmd- or ctrl-drag, or two fingers
+// together, to turn and tilt it; wheel or pinch to zoom. setFlat looks
+// straight down the stack and back.
 
 type Callbacks = {
   onSelect: (i: number | null) => void;
@@ -189,6 +189,8 @@ export class TreeCanvas3D {
     x: number;
     y: number;
     dragged: boolean;
+    // Turning rather than moving: cmd or ctrl held at the press.
+    turn: boolean;
   } | null = null;
   private pinch: { d: number; zoom: number } | null = null;
   private resizeObserver: ResizeObserver;
@@ -820,6 +822,18 @@ export class TreeCanvas3D {
     this.anim = requestAnimationFrame(step);
   }
 
+  // Turning by hand leaves the top view, keeping the tree's size.
+  private turn(dx: number, dy: number) {
+    if (this.flat) {
+      this.flat = false;
+      this.ortho = 0;
+      this.cb.onFlat?.(false);
+      this.dist = this.baseDist;
+    }
+    this.yaw += dx * 0.008;
+    this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.006));
+  }
+
   private go(zoom: number, panX: number, panY: number, animate: boolean) {
     cancelAnimationFrame(this.anim);
     if (
@@ -937,7 +951,7 @@ export class TreeCanvas3D {
     this.pointers.set(e.pointerId, p);
     cancelAnimationFrame(this.anim);
     if (this.pointers.size === 1) {
-      this.press = { ...p, dragged: false };
+      this.press = { ...p, dragged: false, turn: e.metaKey || e.ctrlKey };
     } else if (this.pointers.size === 2) {
       const [a, b] = Array.from(this.pointers.values());
       this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom };
@@ -957,8 +971,8 @@ export class TreeCanvas3D {
     if (this.pinch && this.pointers.size === 2) {
       const [a, b] = Array.from(this.pointers.values());
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      this.panX += (p.x - prev.x) / 2;
-      this.panY += (p.y - prev.y) / 2;
+      // The fingers moving together turn it; apart or together, zoom.
+      this.turn((p.x - prev.x) / 2, (p.y - prev.y) / 2);
       this.zoomAt(
         (a.x + b.x) / 2,
         (a.y + b.y) / 2,
@@ -974,8 +988,12 @@ export class TreeCanvas3D {
     )
       return;
     this.press.dragged = true;
-    this.panX += p.x - prev.x;
-    this.panY += p.y - prev.y;
+    if (this.press.turn || e.metaKey || e.ctrlKey)
+      this.turn(p.x - prev.x, p.y - prev.y);
+    else {
+      this.panX += p.x - prev.x;
+      this.panY += p.y - prev.y;
+    }
     this.setHover(-1);
     this.canvas.style.cursor = 'grabbing';
     this.touch();
