@@ -62,7 +62,9 @@ const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
   },
 ];
 
-type View = 'boxes' | 'dots' | '3d' | '3d-year';
+type View = 'boxes' | 'dots' | '3d' | '3d-year' | 'timeline';
+
+const IN_3D: View[] = ['3d', '3d-year', 'timeline'];
 
 const VIEWS: { value: View; label: string; title: string }[] = [
   { value: 'boxes', label: 'Boxes', title: 'A named box per orchid' },
@@ -81,6 +83,12 @@ const VIEWS: { value: View; label: string; title: string }[] = [
     label: '3D by year',
     title:
       'Stacked plates cut like a tree trunk: the oldest orchids in the middle, a ring for each year out to the newest',
+  },
+  {
+    value: 'timeline',
+    label: 'Timeline',
+    title:
+      'Every orchid by the year it was registered, oldest first, whatever its generation',
   },
 ];
 
@@ -191,7 +199,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     const o = params.get(PARAMS.orientation);
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
     const v = params.get(PARAMS.view);
-    if (v === 'dots' || v === '3d' || v === '3d-year') setView(v);
+    if (v === 'dots' || IN_3D.includes(v as View)) setView(v as View);
   }, []);
 
   const changeOrientation = (value: Orientation) => {
@@ -214,14 +222,17 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         setHovered(i === null ? null : { i, x, y }),
       onSpin: setSpinning,
     };
-    const next =
-      view === '3d' || view === '3d-year'
-        ? new TreeCanvas3D(
-            canvas,
-            callbacks,
-            view === '3d-year' ? 'date' : 'grid',
-          )
-        : new TreeCanvas(canvas, callbacks, view === 'dots' ? DOTS : BOXES);
+    const next = IN_3D.includes(view)
+      ? new TreeCanvas3D(
+          canvas,
+          callbacks,
+          view === '3d-year'
+            ? 'date'
+            : view === 'timeline'
+              ? 'timeline'
+              : 'grid',
+        )
+      : new TreeCanvas(canvas, callbacks, view === 'dots' ? DOTS : BOXES);
     setTree(next);
     setHovered(null);
     setSpinning(false);
@@ -317,7 +328,9 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               }, drawn hollow.`}
             {view === '3d-year' &&
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
-            {(view === '3d' || view === '3d-year') &&
+            {view === 'timeline' &&
+              ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a disc filled from the middle; species and others with no date come first.'}
+            {IN_3D.includes(view) &&
               ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
           </>
         )}
@@ -396,7 +409,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           >
             <Maximize />
           </Button>
-          {(view === '3d' || view === '3d-year') && (
+          {IN_3D.includes(view) && (
             <Button
               variant='outline'
               size='icon'

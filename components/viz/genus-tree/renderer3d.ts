@@ -35,6 +35,8 @@ const CLICK_SLOP = 4;
 const IDLE_MS = 150;
 // While moving, at most this many links are drawn.
 const MOVING_EDGES = 8000;
+// While moving, dots narrower than this are drawn square.
+const MOVING_ROUND_PX = 4;
 const CROWD = 4000;
 const MIN_EDGE_ALPHA = 0.1;
 // Names show beside dots this many pixels wide or more.
@@ -55,9 +57,17 @@ const RING_PITCH = 0.75;
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
-// How orchids sit on a plate: in a square grid, or in rings by the year
-// they were registered, like the rings of a tree.
-export type Arrangement = 'grid' | 'date';
+// How orchids are placed: by generation, each a plate, in a square grid
+// or in rings by the year they were registered, like the rings of a tree;
+// or by year alone, down a timeline, whatever their generation.
+export type Arrangement = 'grid' | 'date' | 'timeline';
+
+// Along the timeline: the undated disc sits this many years before the
+// first, a faint outline marks each block of this many years, and the
+// trunk is at most this tall for its width.
+const UNDATED_YEARS = 6;
+const BLOCK_YEARS = 5;
+const TIMELINE_ASPECT = 2.2;
 
 // Points around a disc's edge and a year ring.
 const ROUND = 72;
@@ -88,6 +98,8 @@ type TimeRings = {
 
 type Plate = {
   generation: number;
+  // Its name, if not its generation's.
+  label?: string;
   // Where the plate sits on the generation axis.
   b: number;
   count: number;
@@ -224,7 +236,9 @@ export class TreeCanvas3D {
     this.plates =
       this.arrangement === 'date'
         ? (this.byDate(bands) ?? this.inGrids(bands))
-        : this.inGrids(bands);
+        : this.arrangement === 'timeline'
+          ? (this.byYear(bands) ?? this.inGrids(bands))
+          : this.inGrids(bands);
 
     let r = 1;
     for (let i = 0; i < n; i++)
@@ -410,6 +424,125 @@ export class TreeCanvas3D {
       });
       return this.disc(generation, band, b, edge);
     });
+  }
+
+  // Every orchid by the year it was registered alone, oldest at the top
+  // (vertical) or the left (horizontal), generations mixed: each year a
+  // thin disc of rings, filled from the middle, an orchid's place around
+  // them following its place in its band's order so parents and children
+  // face the same way. Orchids with no date (species, natural hybrids) make
+  // a disc before the first year. A faint outline marks every five years.
+  // Null if nothing has a date.
+  private byYear(bands: number[][]): Plate[] | null {
+    const years = this.g!.years;
+    let first = Infinity;
+    let last = -Infinity;
+    for (const y of years) {
+      if (y === null) continue;
+      first = Math.min(first, y);
+      last = Math.max(last, y);
+    }
+    if (first === Infinity) return null;
+
+    const rank = new Float64Array(this.g!.n);
+    for (const band of bands)
+      band.forEach((i, k) => (rank[i] = k / Math.max(1, band.length)));
+    // Members by year, in order; undated first.
+    const groups = new Map<number | null, number[]>();
+    for (const band of bands)
+      for (const i of band) {
+        const y = years[i];
+        if (!groups.has(y)) groups.set(y, []);
+        groups.get(y)!.push(i);
+      }
+
+    // Each group's rings, and the widest.
+    const ringsFor = (n: number) => {
+      const out: { r: number; cap: number }[] = [];
+      for (let placed = 0; placed < n; ) {
+        const r = (out.length + 0.5) * SPACING;
+        const cap = Math.max(1, Math.floor((2 * Math.PI * r) / SPACING));
+        out.push({ r, cap });
+        placed += cap;
+      }
+      return out;
+    };
+    let widest = SPACING;
+    groups.forEach((m) => {
+      const rings = ringsFor(m.length);
+      widest = Math.max(widest, rings[rings.length - 1].r + SPACING / 2);
+    });
+
+    // Steps from the undated disc to the last year, spaced so the trunk is
+    // no taller than TIMELINE_ASPECT times as wide, and no tighter than a
+    // fraction of a dot.
+    const hasUndated = groups.has(null);
+    const steps = last - first + (hasUndated ? UNDATED_YEARS : 0);
+    const gap = Math.max(
+      SPACING * 0.35,
+      Math.min(
+        SPACING * 2,
+        (TIMELINE_ASPECT * 2 * widest) / Math.max(1, steps),
+      ),
+    );
+    const offset = hasUndated ? UNDATED_YEARS : 0;
+    const bOf = (y: number | null) =>
+      this.bandAt(y === null ? 0 : y - first + offset, steps + 1, gap);
+
+    const outer = new Map<number | null, number>();
+    groups.forEach((members, y) => {
+      const b = bOf(y);
+      const rings = ringsFor(members.length);
+      outer.set(y, rings[rings.length - 1].r + SPACING / 2);
+      // Shared out over the rings by room; on each, the slot nearest an
+      // orchid's angle that's still free.
+      const on: number[][] = rings.map(() => []);
+      for (const i of members) {
+        let pick = 0;
+        for (let j = 1; j < rings.length; j++)
+          if (on[j].length / rings[j].cap < on[pick].length / rings[pick].cap)
+            pick = j;
+        on[pick].push(i);
+      }
+      rings.forEach(({ r, cap }, j) => {
+        const taken = new Uint8Array(cap);
+        for (const i of on[j]) {
+          let slot = Math.round(rank[i] * cap) % cap;
+          while (taken[slot]) slot = (slot + 1) % cap;
+          taken[slot] = 1;
+          const a = (slot / cap) * 2 * Math.PI;
+          this.put(i, b, r * Math.cos(a), r * Math.sin(a));
+        }
+      });
+    });
+
+    // The undated disc, then a block per five years, outlined at its
+    // first year as wide as its widest year.
+    const plates: Plate[] = [];
+    const undated = groups.get(null);
+    if (undated)
+      plates.push({
+        ...this.disc(0, undated, bOf(null), outer.get(null)!),
+        label: `No date · ${fmt.format(undated.length)}`,
+      });
+    const start = Math.floor(first / BLOCK_YEARS) * BLOCK_YEARS;
+    for (let y0 = start; y0 <= last; y0 += BLOCK_YEARS) {
+      const members: number[] = [];
+      let r = 0;
+      for (let y = y0; y < y0 + BLOCK_YEARS; y++) {
+        const m = groups.get(y);
+        if (!m) continue;
+        members.push(...m);
+        r = Math.max(r, outer.get(y)!);
+      }
+      if (!members.length) continue;
+      const top = Math.max(first, y0);
+      plates.push({
+        ...this.disc(0, members, bOf(top), r),
+        label: `${y0}–${String(y0 + BLOCK_YEARS - 1).slice(-2)} · ${fmt.format(members.length)}`,
+      });
+    }
+    return plates;
   }
 
   private disc(
@@ -748,6 +881,8 @@ export class TreeCanvas3D {
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.h : 1;
     const rate = e.ctrlKey ? 0.01 : 0.0015;
     this.setHover(-1);
+    // Zooming counts as moving: the quick drawing until it settles.
+    this.touch();
     this.zoomAt(p.x, p.y, Math.exp(-e.deltaY * unit * rate));
   };
 
@@ -859,17 +994,23 @@ export class TreeCanvas3D {
       .sort((a, b) => b.d - a.d);
     const named: number[] = [];
     const plateFill = mixColor(theme.fg, theme.bg, 0.06);
+    const timeline = this.arrangement === 'timeline';
     for (const { p } of order) {
       const c = p.corners.map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       ctx.beginPath();
       c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
       ctx.closePath();
-      // One fill: the background, tinted, over most of what's behind.
-      ctx.fillStyle = plateFill;
-      ctx.globalAlpha = 0.57;
-      ctx.fill();
-      ctx.globalAlpha = 0.25;
+      // One fill: the background, tinted, over most of what's behind. A
+      // timeline's outlines only mark the years, faintly.
+      if (timeline) {
+        ctx.globalAlpha = 0.12;
+      } else {
+        ctx.fillStyle = plateFill;
+        ctx.globalAlpha = 0.57;
+        ctx.fill();
+        ctx.globalAlpha = 0.25;
+      }
       ctx.lineWidth = 1;
       ctx.strokeStyle = theme.fg;
       ctx.stroke();
@@ -1046,7 +1187,9 @@ export class TreeCanvas3D {
         if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r)
           continue;
         any = true;
-        if (r >= 1.5) {
+        // Round once still; while moving, small dots go square, which
+        // is many times quicker to fill by the ten thousand.
+        if (r >= (this.interacting ? MOVING_ROUND_PX : 1.5)) {
           path.moveTo(sx[i] + r, sy[i]);
           path.arc(sx[i], sy[i], r, 0, 2 * Math.PI);
         } else {
@@ -1164,9 +1307,11 @@ export class TreeCanvas3D {
       const c = p.corners.map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       const left = c.reduce((a, b) => (b.x < a.x ? b : a));
-      const text = p.generation
-        ? `${ordinal(p.generation)} gen. · ${fmt.format(p.count)}`
-        : `Species · ${fmt.format(p.count)}`;
+      const text =
+        p.label ??
+        (p.generation
+          ? `${ordinal(p.generation)} gen. · ${fmt.format(p.count)}`
+          : `Species · ${fmt.format(p.count)}`);
       const tw = ctx.measureText(text).width;
       let x = left.x - 8;
       if (x - tw < 8) x = tw + 8;
