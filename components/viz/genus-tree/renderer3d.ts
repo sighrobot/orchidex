@@ -63,11 +63,17 @@ const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 export type Arrangement = 'grid' | 'date' | 'timeline';
 
 // Along the timeline: the undated disc sits this many years before the
-// first, a faint outline marks each block of this many years, and the
-// trunk is this tall for its width, unless years a dot apart need more.
+// first, orchids are drawn in blocks of this many years, nearest last,
+// and the trunk is this tall for its width, unless years a dot apart need
+// more.
 const UNDATED_YEARS = 6;
 const BLOCK_YEARS = 5;
 const TIMELINE_ASPECT = 1.4;
+// Year ticks on a timeline: every so many years, the fewest that keeps
+// them this many pixels apart, reaching this far past the trunk.
+const TICK_STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200];
+const TICK_PX = 44;
+const TICK_OVERHANG = 14;
 // Room between orchids around a timeline's year rings.
 const TIMELINE_SPACING = SPACING * 1.4;
 // Lineage links over the rest: see-through enough to show what's behind.
@@ -138,6 +144,14 @@ export class TreeCanvas3D {
   private plates: Plate[] = [];
   private arrangement: Arrangement;
   private time: TimeRings | null = null;
+  // A timeline's axis: where a year sits on it, and how far its widest
+  // year reaches from it, in world units.
+  private axis: {
+    first: number;
+    last: number;
+    b: (year: number) => number;
+    reach: number;
+  } | null = null;
   // Where this frame's plate names went, for the year labels to avoid.
   private nameBoxes: { y0: number; y1: number; x0: number; x1: number }[] = [];
   private radius = 1;
@@ -239,6 +253,7 @@ export class TreeCanvas3D {
     this.ss = new Float32Array(n);
 
     this.time = null;
+    this.axis = null;
     this.plates =
       this.arrangement === 'date'
         ? (this.byDate(bands) ?? this.inGrids(bands))
@@ -561,8 +576,14 @@ export class TreeCanvas3D {
       });
     });
 
-    // The undated disc, then a block per five years, outlined at its
-    // first year as wide as its widest year.
+    let reach = 0;
+    outer.forEach((r, y) => {
+      if (y !== null) reach = Math.max(reach, r);
+    });
+    this.axis = { first, last, b: (y) => bOf(y), reach };
+
+    // The undated disc, outlined; then the dated orchids in blocks of five
+    // years, drawn bare: the axis's ticks mark the years.
     const plates: Plate[] = [];
     const undated = groups.get(null);
     if (undated)
@@ -584,7 +605,8 @@ export class TreeCanvas3D {
       const top = Math.max(first, y0);
       plates.push({
         ...this.disc(0, members, bOf(top), r),
-        label: `${y0}–${String(y0 + BLOCK_YEARS - 1).slice(-2)} · ${fmt.format(members.length)}`,
+        label: '',
+        bare: true,
       });
     }
     return plates;
@@ -1032,6 +1054,7 @@ export class TreeCanvas3D {
         (lit ? 0.4 : 1),
     );
     ctx.stroke(base);
+    if (this.axis) this.axisTicks(true);
 
     // Plates far to near, each veiling what's behind it, with its dots.
     const order = this.plates
@@ -1089,6 +1112,7 @@ export class TreeCanvas3D {
     this.names(named);
     this.plateNames(order.map((o) => o.p));
     if (this.time) this.yearTicks();
+    if (this.axis) this.axisTicks(false);
   }
 
   // Rings on a plate: every fifth year darker, every year between faint,
@@ -1222,6 +1246,76 @@ export class TreeCanvas3D {
     };
     // Newest first, so the outer rings, where most orchids are, win.
     for (const y of this.ringYears().reverse()) label(String(y), this.yearR(y));
+  }
+
+  // A timeline's year ticks: straight lines across the trunk through its
+  // axis, each named with its year, as many as fit TICK_PX apart on
+  // screen. Lines are drawn behind the orchids, names over everything.
+  private axisTicks(lines: boolean) {
+    const a = this.axis!;
+    const { ctx, w, h } = this;
+    const at = (y: number) => this.projectPoint(this.place(a.b(y), 0, 0));
+    const p0 = at(a.first);
+    const p1 = at(a.last);
+    if (p0.d <= 0 || p1.d <= 0) return;
+    const span = Math.max(1, a.last - a.first);
+    const perYear = Math.hypot(p1.x - p0.x, p1.y - p0.y) / span;
+    if (perYear <= 0) return;
+    const step = TICK_STEPS.find((s) => s * perYear >= TICK_PX);
+    if (!step) return;
+    // Across the trunk on screen: square to the axis.
+    const dx = (p1.x - p0.x) / (perYear * span);
+    const dy = (p1.y - p0.y) / (perYear * span);
+    const nx = -dy;
+    const ny = dx;
+    // Names at the end to the left or, for an upright line, below.
+    const sign = Math.abs(nx) > 0.3 ? (nx > 0 ? -1 : 1) : ny > 0 ? 1 : -1;
+
+    if (lines) {
+      ctx.beginPath();
+    } else {
+      ctx.font = `12px ${this.fontFamily}`;
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = this.theme.bg;
+      ctx.fillStyle = this.theme.fg;
+    }
+    for (let y = Math.ceil(a.first / step) * step; y <= a.last; y += step) {
+      const c = at(y);
+      if (c.d <= 0) continue;
+      // Half the line: the widest year's reach on screen, and a little.
+      const e = this.projectPoint(this.place(a.b(y), a.reach, 0));
+      const f = this.projectPoint(this.place(a.b(y), 0, a.reach));
+      const half =
+        Math.max(
+          Math.hypot(e.x - c.x, e.y - c.y),
+          Math.hypot(f.x - c.x, f.y - c.y),
+        ) + TICK_OVERHANG;
+      const x0 = c.x - nx * half;
+      const y0 = c.y - ny * half;
+      const x1 = c.x + nx * half;
+      const y1 = c.y + ny * half;
+      if (Math.max(x0, x1) < 0 || Math.min(x0, x1) > w) continue;
+      if (Math.max(y0, y1) < 0 || Math.min(y0, y1) > h) continue;
+      if (lines) {
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        continue;
+      }
+      const ex = c.x + sign * nx * (half + 6);
+      const ey = c.y + sign * ny * (half + 6);
+      ctx.textAlign =
+        Math.abs(nx) > 0.3 ? (sign * nx < 0 ? 'right' : 'left') : 'center';
+      const text = String(y);
+      ctx.strokeText(text, ex, ey + (Math.abs(nx) > 0.3 ? 0 : sign * 6));
+      ctx.fillText(text, ex, ey + (Math.abs(nx) > 0.3 ? 0 : sign * 6));
+    }
+    if (lines) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = mixColor(this.theme.fg, this.theme.bg, 0.25);
+      ctx.stroke();
+    }
   }
 
   // Dots, one path per kind; those outside the lineage faded. Big enough
@@ -1358,6 +1452,7 @@ export class TreeCanvas3D {
       const c = p.corners.map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       const left = c.reduce((a, b) => (b.x < a.x ? b : a));
+      if (p.label === '') continue;
       const text =
         p.label ??
         (p.generation
