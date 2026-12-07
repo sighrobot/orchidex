@@ -17,9 +17,9 @@ import {
 // nearer ones veil what's behind, and a large tree draws a sample of its
 // links while it moves, all of them once still.
 //
-// Drag to move it across the screen; cmd- or ctrl-drag, or two fingers
-// together, to turn and tilt it; wheel or pinch to zoom. setFlat looks
-// straight down the stack and back.
+// Drag across the stack to spin it on its axis and along it to ride up and
+// down it; cmd- or ctrl-drag, or two fingers together, to tilt it; wheel or
+// pinch to zoom. setFlat looks straight down the stack and back.
 
 type Callbacks = {
   onSelect: (i: number | null) => void;
@@ -847,7 +847,8 @@ export class TreeCanvas3D {
   }
 
   // A drag: along the stack, the eye rides up and down it (left and right
-  // when horizontal); across it, and from the top, the picture moves.
+  // when horizontal); across it, the stack spins on its own axis, at the
+  // zoom it's at. From the top, the picture moves, to look round the disc.
   private move(dx: number, dy: number) {
     if (this.flat || this.ortho > 0) {
       this.panX += dx;
@@ -858,10 +859,11 @@ export class TreeCanvas3D {
     const ride = (r: number) =>
       (this.ride = Math.max(-this.reach, Math.min(this.reach, r)));
     if (this.orientation === 'vertical') {
-      this.panX += dx;
+      this.yaw += dx * 0.008;
       ride(this.ride + dy * perPx);
     } else {
-      this.panY += dy;
+      // Pitch turns about the stack's axis while it runs across the screen.
+      this.pitch += dy * 0.008;
       ride(this.ride - dx * perPx);
     }
   }
@@ -870,7 +872,12 @@ export class TreeCanvas3D {
   private turn(dx: number, dy: number) {
     if (this.flat || this.ortho > 0) return;
     this.yaw += dx * 0.008;
-    this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.006));
+    // Upright, past the top or bottom turns it over; lying down, pitch only
+    // spins it on its axis.
+    this.pitch =
+      this.orientation === 'vertical'
+        ? Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.006))
+        : this.pitch + dy * 0.006;
   }
 
   private go(zoom: number, panX: number, panY: number, animate: boolean) {

@@ -352,8 +352,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             {view === 'timeline' &&
               ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a ring as wide as it is busy; species and others with no date come first.'}
             {view === '3d-year'
-              ? ' Drag to move it, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every generation in one disc, and back.'
-              : ' Drag to move it, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom.'}
+              ? ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every generation in one disc, and back.'
+              : ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom.'}
           </>
         )}
       </p>
