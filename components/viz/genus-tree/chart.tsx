@@ -105,11 +105,15 @@ const fmt = new Intl.NumberFormat('en-US');
 const plural = (n: number, one: string, many: string) =>
   `${fmt.format(n)} ${n === 1 ? one : many}`;
 
-const setParam = (name: string, value: string | null) => {
+// Replaces the URL's entry in history, or with `push`, adds one, so Back
+// returns to it. A value the URL already has changes nothing.
+const setParam = (name: string, value: string | null, push = false) => {
   const url = new URL(window.location.href);
+  if (url.searchParams.get(name) === value) return;
   if (value === null) url.searchParams.delete(name);
   else url.searchParams.set(name, value);
-  window.history.replaceState(window.history.state, '', url);
+  if (push) window.history.pushState(window.history.state, '', url);
+  else window.history.replaceState(window.history.state, '', url);
 };
 
 const fetchTree = async (url: string): Promise<GenusTreeData> => {
@@ -267,25 +271,41 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   }, [tree, data, graph, bands, orientation]);
 
   // The orchid in the URL, once the tree is laid out: selected and framed.
-  // Until then the URL is left alone, so the link survives the load.
+  // Until then the URL is left alone, so the link survives the load. Back
+  // and Forward bring their orchid back the same way.
   const restored = React.useRef(false);
   React.useEffect(() => {
-    if (restored.current || !data || !tree) return;
-    restored.current = true;
-    const id = new URLSearchParams(window.location.search).get(PARAMS.orchid);
-    const i = id === null ? -1 : graph.ids.indexOf(id);
-    if (i < 0) {
-      if (id !== null) setParam(PARAMS.orchid, null);
-      return;
+    if (!data || !tree) return;
+    const fromUrl = (animate: boolean) => {
+      const id = new URLSearchParams(window.location.search).get(PARAMS.orchid);
+      const i = id === null ? -1 : graph.ids.indexOf(id);
+      if (i < 0) {
+        if (id !== null) setParam(PARAMS.orchid, null);
+        setSelected(null);
+        return;
+      }
+      setSelected(i);
+      setHovered(null);
+      tree.frameNodes(lineage(graph, i).nodes, animate);
+    };
+    if (!restored.current) {
+      restored.current = true;
+      fromUrl(false);
     }
-    setSelected(i);
-    tree.frameNodes(lineage(graph, i).nodes, false);
+    const onPop = () => fromUrl(true);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, [tree, data, graph]);
 
-  // The selected orchid in the URL, so it can be linked to.
+  // The selected orchid in the URL, so it can be linked to: each selection
+  // a step in history.
   React.useEffect(() => {
     if (!restored.current) return;
-    setParam(PARAMS.orchid, selected === null ? null : graph.ids[selected]);
+    setParam(
+      PARAMS.orchid,
+      selected === null ? null : graph.ids[selected],
+      true,
+    );
   }, [selected, graph]);
 
   // What the stack is made of, for the help and the top-view button.
