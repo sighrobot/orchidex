@@ -17,13 +17,13 @@ import {
 // nearer ones veil what's behind, and a large tree draws a sample of its
 // links while it moves, all of them once still.
 //
-// Drag to turn it, shift-drag (or right-drag, or two fingers) to move it,
-// wheel or pinch to zoom.
+// Seen from one fixed angle, or straight down the stack (setFlat): drag
+// (or two fingers) to move it across the screen, wheel or pinch to zoom.
+// It never tilts by hand, so the stack stays on its axis.
 
 type Callbacks = {
   onSelect: (i: number | null) => void;
   onHover: (i: number | null, x: number, y: number) => void;
-  onSpin?: (on: boolean) => void;
   onFlat?: (on: boolean) => void;
 };
 
@@ -175,8 +175,6 @@ export class TreeCanvas3D {
   private dpr = 1;
   private frame = 0;
   private anim = 0;
-  private spinFrame = 0;
-  private spinning = false;
   // Seen from straight above (or along), the plates on top of each other,
   // from far enough that they line up; and the distance otherwise.
   private flat = false;
@@ -191,7 +189,6 @@ export class TreeCanvas3D {
     x: number;
     y: number;
     dragged: boolean;
-    pan: boolean;
   } | null = null;
   private pinch: { d: number; zoom: number } | null = null;
   private resizeObserver: ResizeObserver;
@@ -221,7 +218,6 @@ export class TreeCanvas3D {
   destroy() {
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.anim);
-    cancelAnimationFrame(this.spinFrame);
     clearTimeout(this.idle);
     this.resizeObserver.disconnect();
     const c = this.canvas;
@@ -767,7 +763,6 @@ export class TreeCanvas3D {
   // into one disc of rings, or back to the stack.
   setFlat(on: boolean, animate = true) {
     if (on && !this.time) return;
-    if (this.spinning) this.setSpin(false);
     this.flat = on;
     this.cb.onFlat?.(on);
     if (!this.g || !this.w) return;
@@ -823,38 +818,6 @@ export class TreeCanvas3D {
       if (t < 1) this.anim = requestAnimationFrame(step);
     };
     this.anim = requestAnimationFrame(step);
-  }
-
-  // Turning the tree by hand leaves the top view, keeping its size.
-  private leaveFlat() {
-    this.flat = false;
-    this.ortho = 0;
-    this.cb.onFlat?.(false);
-    this.dist = this.baseDist;
-  }
-
-  setSpin(on: boolean) {
-    if (on && this.flat) this.leaveFlat();
-    this.spinning = on;
-    this.cb.onSpin?.(on);
-    cancelAnimationFrame(this.spinFrame);
-    if (!on) {
-      this.request();
-      return;
-    }
-    let last = performance.now();
-    const step = (now: number) => {
-      this.yaw += Math.min(50, now - last) * 0.00025;
-      last = now;
-      this.touch();
-      this.draw();
-      this.spinFrame = requestAnimationFrame(step);
-    };
-    this.spinFrame = requestAnimationFrame(step);
-  }
-
-  get spin() {
-    return this.spinning;
   }
 
   private go(zoom: number, panX: number, panY: number, animate: boolean) {
@@ -973,13 +936,8 @@ export class TreeCanvas3D {
     this.canvas.setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, p);
     cancelAnimationFrame(this.anim);
-    if (this.spinning) this.setSpin(false);
     if (this.pointers.size === 1) {
-      this.press = {
-        ...p,
-        dragged: false,
-        pan: e.shiftKey || e.button === 1 || e.button === 2,
-      };
+      this.press = { ...p, dragged: false };
     } else if (this.pointers.size === 2) {
       const [a, b] = Array.from(this.pointers.values());
       this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom };
@@ -1016,16 +974,8 @@ export class TreeCanvas3D {
     )
       return;
     this.press.dragged = true;
-    const dx = p.x - prev.x;
-    const dy = p.y - prev.y;
-    if (this.press.pan || e.shiftKey) {
-      this.panX += dx;
-      this.panY += dy;
-    } else {
-      if (this.flat) this.leaveFlat();
-      this.yaw += dx * 0.008;
-      this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.006));
-    }
+    this.panX += p.x - prev.x;
+    this.panY += p.y - prev.y;
     this.setHover(-1);
     this.canvas.style.cursor = 'grabbing';
     this.touch();

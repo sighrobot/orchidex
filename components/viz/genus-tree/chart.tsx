@@ -2,16 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import {
-  Disc3,
-  Layers,
-  Maximize,
-  Minus,
-  Pause,
-  Plus,
-  RotateCw,
-  X,
-} from 'lucide-react';
+import { Disc3, Layers, Maximize, Minus, Plus, X } from 'lucide-react';
 import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
@@ -85,7 +76,7 @@ const VIEWS: { value: View; label: string; title: string }[] = [
   {
     value: '3d',
     label: '3D',
-    title: 'Generations as stacked plates; drag to turn',
+    title: 'Generations as stacked plates',
   },
   {
     value: '3d-year',
@@ -184,7 +175,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
   const [view, setView] = React.useState<View>('boxes');
-  const [spinning, setSpinning] = React.useState(false);
   const [flat, setFlat] = React.useState(false);
   const [selected, setSelected] = React.useState<number | null>(null);
   const [hovered, setHovered] = React.useState<{
@@ -230,7 +220,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       onSelect: (i: number | null) => setSelected(i),
       onHover: (i: number | null, x: number, y: number) =>
         setHovered(i === null ? null : { i, x, y }),
-      onSpin: setSpinning,
       onFlat: setFlat,
     };
     const next = IN_3D.includes(view)
@@ -246,7 +235,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       : new TreeCanvas(canvas, callbacks, view === 'dots' ? DOTS : BOXES);
     setTree(next);
     setHovered(null);
-    setSpinning(false);
     setFlat(false);
     return () => next.destroy();
   }, [view]);
@@ -263,10 +251,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const toggleFlat = () => {
     if (tree instanceof TreeCanvas3D) tree.setFlat(!flat);
-  };
-
-  const toggleSpin = () => {
-    if (tree instanceof TreeCanvas3D) tree.setSpin(!spinning);
   };
 
   const find = (i: number) => {
@@ -346,8 +330,9 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
             {view === 'timeline' &&
               ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a ring as wide as it is busy; species and others with no date come first.'}
-            {IN_3D.includes(view) &&
-              ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
+            {IN_3D.includes(view) && view === '3d-year'
+              ? ' Drag to move it, scroll to zoom, and use the disc button to look straight down the stack, every generation in one disc, and back.'
+              : ' Drag to move it, scroll to zoom.'}
           </>
         )}
       </p>
@@ -443,18 +428,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               onClick={toggleFlat}
             >
               {flat ? <Layers /> : <Disc3 />}
-            </Button>
-          )}
-          {IN_3D.includes(view) && (
-            <Button
-              variant='outline'
-              size='icon'
-              aria-label={spinning ? 'Stop turning' : 'Turn slowly'}
-              title={spinning ? 'Stop turning' : 'Turn slowly'}
-              aria-pressed={spinning}
-              onClick={toggleSpin}
-            >
-              {spinning ? <Pause /> : <RotateCw />}
             </Button>
           )}
         </div>
