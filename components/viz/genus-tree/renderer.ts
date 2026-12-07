@@ -78,6 +78,8 @@ export class TreeCanvas {
   private look: Look;
   private g: Graph | null = null;
   private bands: number[][] = [];
+  // With a lineage lit, how many of it are in each generation.
+  private litCounts: number[] | null = null;
   private orientation: Orientation = 'vertical';
   private layout: TreeLayout | null = null;
   // The canvas shape the layout was made for, rounded.
@@ -177,6 +179,7 @@ export class TreeCanvas {
     }
     this.g = g;
     this.bands = bands;
+    this.countLit();
     this.orientation = orientation;
     this.relayout();
   }
@@ -216,7 +219,15 @@ export class TreeCanvas {
   setLineage(lit: Lineage | null, focus: number) {
     this.lit = lit;
     this.focus = lit ? focus : -1;
+    this.countLit();
     this.invalidate();
+  }
+
+  private countLit() {
+    const lit = this.lit;
+    this.litCounts = lit
+      ? this.bands.map((band) => band.filter((i) => lit.nodes[i]).length)
+      : null;
   }
 
   // The size of the screen the layout should fill, as width / height.
@@ -899,7 +910,7 @@ export class TreeCanvas {
       const end =
         l!.orientation === 'horizontal' && next ? next.x0 * k + tx - 8 : this.w;
       const lx = Math.max(sx0, 8);
-      const count = fmt.format(b.count);
+      const count = fmt.format(this.litCounts?.[b.generation] ?? b.count);
       const options = b.generation
         ? [
             `${ordinal(b.generation)} generation · ${count}`,

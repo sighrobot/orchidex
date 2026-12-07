@@ -112,7 +112,7 @@ type TimeRings = {
 
 type Plate = {
   generation: number;
-  // Its name, if not its generation's.
+  // Its name, if not its generation's, before its count.
   label?: string;
   // Dots only, with no plate drawn under them.
   bare?: boolean;
@@ -602,7 +602,7 @@ export class TreeCanvas3D {
     if (undated)
       plates.push({
         ...this.disc(0, undated, bOf(null), outer.get(null)!),
-        label: `No date · ${fmt.format(undated.length)}`,
+        label: 'No date',
       });
     const start = Math.floor(first / BLOCK_YEARS) * BLOCK_YEARS;
     for (let y0 = start; y0 <= last; y0 += BLOCK_YEARS) {
@@ -1579,11 +1579,14 @@ export class TreeCanvas3D {
       if (c.some((q) => q.d <= 0)) continue;
       const left = c.reduce((a, b) => (b.x < a.x ? b : a));
       if (p.label === '') continue;
-      const text =
-        p.label ??
-        (p.generation
-          ? `${ordinal(p.generation)} gen. · ${fmt.format(p.count)}`
-          : `Species · ${fmt.format(p.count)}`);
+      // With a lineage lit, only its orchids count.
+      const lit = this.lit;
+      const count = fmt.format(
+        lit ? p.members.filter((i) => lit.nodes[i]).length : p.count,
+      );
+      const name =
+        p.label ?? (p.generation ? `${ordinal(p.generation)} gen.` : 'Species');
+      const text = `${name} · ${count}`;
       const tw = ctx.measureText(text).width;
       let x = left.x - 8;
       if (x - tw < 8) x = tw + 8;
