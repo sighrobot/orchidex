@@ -102,6 +102,53 @@
   text-decoration: underline;
 }
 
+.foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+// On a phone the panel would hide much of the tree: a slim bar across the
+// top instead, inside the margin the view keeps around a lineage, with the
+// kind and parents left to the orchid's page.
+@media (max-width: 640px) {
+  .panel {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    max-width: none;
+    padding: 6px 30px 6px 10px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .close {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .detail {
+    display: none;
+  }
+
+  .foot {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+  }
+
+  .open {
+    margin-top: 0;
+  }
+}
+
 .noTree {
   max-width: 640px;
   font-size: 15px;

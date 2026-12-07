@@ -474,7 +474,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
                 {graph.epithets[selected]}
               </span>
             </div>
-            <div className={style.meta}>
+            <div className={`${style.meta} ${style.detail}`}>
               {kindLabel(selected)}
               {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
             </div>
@@ -482,26 +482,31 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               const note = parentNote(graph, selected, seed);
               return (
                 note && (
-                  <div key={String(seed)} className={style.meta}>
+                  <div
+                    key={String(seed)}
+                    className={`${style.meta} ${style.detail}`}
+                  >
                     {note}
                   </div>
                 )
               );
             })}
-            <div className={style.meta}>
-              {plural(lit.ancestors, 'ancestor', 'ancestors')},{' '}
-              {plural(lit.descendants, 'descendant', 'descendants')}
+            <div className={style.foot}>
+              <span className={style.meta}>
+                {plural(lit.ancestors, 'ancestor', 'ancestors')},{' '}
+                {plural(lit.descendants, 'descendant', 'descendants')}
+              </span>
+              <Link
+                className={style.open}
+                href={makeHrefGrex({
+                  id: graph.ids[selected],
+                  genus,
+                  epithet: graph.epithets[selected],
+                })}
+              >
+                Open orchid page
+              </Link>
             </div>
-            <Link
-              className={style.open}
-              href={makeHrefGrex({
-                id: graph.ids[selected],
-                genus,
-                epithet: graph.epithets[selected],
-              })}
-            >
-              Open orchid page
-            </Link>
           </div>
         )}
       </div>
