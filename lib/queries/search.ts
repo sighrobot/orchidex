@@ -100,23 +100,35 @@ const SEARCH_SETTINGS = { work_mem: '8MB' };
 
 export type SearchResult = { results: Grex[]; total: number };
 
-// The other name a row was found by (a synonym, or an RHS record under an
-// older genus), when the name it goes by doesn't match: searching
-// "bulbophyllum" finds Dendrobium bifalce as Bulbophyllum oncidiochilum.
-// core.search() doesn't say which name matched, so it's looked up here, only
-// for the rows on the page. The same matching as core.search(): every word of
-// the query as a prefix, preferring an exact name, then whole words.
+// The other name a row was found by, when the name it goes by doesn't match:
+// searching "bulbophyllum" finds Dendrobium bifalce as Bulbophyllum
+// oncidiochilum. core.search() doesn't say which name matched, so it's looked
+// up here, only for the rows on the page. The same matching as core.search():
+// every word of the query as a prefix, preferring an exact name, then whole
+// words, then a synonym.
+//
+// is_synonym only when WCVP calls the name a synonym of this taxon (an RHS
+// record counts by the WCVP name it shares): never for a misapplied name, a
+// spelling variant, or an illegitimate or invalid one.
 function matchedNameColumn(q: string) {
   const key = `core.name_key('', ${q})`;
   return `
   CASE WHEN NOT to_tsvector('simple', core.name_key(n.genus, n.epithet))
       @@ core.prefix_query(${key}) THEN (
-    SELECT json_build_object('genus', k.genus, 'epithet', k.epithet)
-    FROM core.names k
-    WHERE k.node_id = n.id AND k.words @@ core.prefix_query(${key})
+    SELECT json_build_object(
+      'genus', k.genus, 'epithet', k.epithet, 'is_synonym', k.is_synonym)
+    FROM (
+      SELECT k.*, EXISTS (
+        SELECT FROM core.names w
+        WHERE w.node_id = k.node_id AND w.key = k.key
+          AND w.source = 'wcvp' AND w.status = 'synonym'
+      ) AS is_synonym
+      FROM core.names k
+      WHERE k.node_id = n.id AND k.words @@ core.prefix_query(${key})
+    ) k
     ORDER BY k.key = ${key} DESC,
       k.words @@ plainto_tsquery('simple', ${key}) DESC,
-      k.source DESC, k.source_id
+      k.is_synonym DESC, k.source DESC, k.source_id
     LIMIT 1
   ) END AS matched_name`;
 }

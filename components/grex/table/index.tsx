@@ -249,7 +249,9 @@ const BaseCells = ({
         <Tags grex={grex} />
         {grex.matched_name && (
           <span className={style.matchedName}>
-            syn. <Name grex={grex.matched_name} link={false} />
+            {/* "syn." is a technical term: only for a real synonym. */}
+            {grex.matched_name.is_synonym ? 'syn.' : 'as'}{' '}
+            <Name grex={grex.matched_name} link={false} />
           </span>
         )}
       </td>

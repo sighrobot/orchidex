@@ -41,8 +41,8 @@ export type Grex = {
   // pedigree has a cycle.
   descendant_depth?: number | null;
   // In search results: the other name it was found by, when the name it goes
-  // by doesn't match (a synonym, say).
-  matched_name?: { genus: string; epithet: string } | null;
+  // by doesn't match. is_synonym only for a name WCVP calls a synonym.
+  matched_name?: { genus: string; epithet: string; is_synonym: boolean } | null;
   // WCVP's details, on a species page's own lookup of a WCVP node.
   wcvp?: WcvpDetails | null;
   hypothetical?: boolean;
