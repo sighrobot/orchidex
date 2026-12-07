@@ -100,6 +100,8 @@ type Plate = {
   generation: number;
   // Its name, if not its generation's.
   label?: string;
+  // Dots only, with no plate drawn under them.
+  bare?: boolean;
   // Where the plate sits on the generation axis.
   b: number;
   count: number;
@@ -422,7 +424,11 @@ export class TreeCanvas3D {
           }
         });
       });
-      return this.disc(generation, band, b, edge);
+      // The first plate, mostly undated species in the core, needs no
+      // plate drawn under it; its name sits by the core.
+      return generation === 0
+        ? { ...this.disc(generation, band, b, core), bare: true }
+        : this.disc(generation, band, b, edge);
     });
   }
 
@@ -996,6 +1002,10 @@ export class TreeCanvas3D {
     const plateFill = mixColor(theme.fg, theme.bg, 0.06);
     const timeline = this.arrangement === 'timeline';
     for (const { p } of order) {
+      if (p.bare) {
+        this.dots(p.members, lit, named);
+        continue;
+      }
       const c = p.corners.map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       ctx.beginPath();
