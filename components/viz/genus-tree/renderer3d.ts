@@ -8,7 +8,7 @@ import {
   POLLEN_COLOR,
   SEED_COLOR,
   type Theme,
-} from './renderer';
+} from './draw';
 
 // The genus tree in perspective: each generation a square plate of dots,
 // the plates stacked top to bottom (vertical) or front to back along the

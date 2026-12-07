@@ -1,42 +1,16 @@
 import type { Graph } from './graph';
-import type { Look } from './looks';
 
-// A genus tree's layout: one band per generation, each wrapped into lines so
-// the whole fits the screen's shape. A plain layered layout puts every
-// primary hybrid of a genus on one line hundreds of nodes long; wrapping
-// keeps the generations in order and the picture readable.
-//
-//   vertical    generations run top to bottom; a band fills rows
-//   horizontal  generations run left to right; a band fills columns
+// A genus tree's generations: one band per generation, each in an order
+// that sets every orchid near its parents and children.
 //
 // A node's generation is its longest path up to an orchid with no parent in
 // the genus: species (and natural hybrids without one) are generation 0.
 // Within a band, orchids are ordered so each sits near its parents and
-// children (a few barycentre sweeps), then laid out line by line.
+// children (a few barycentre sweeps).
 
 export type Orientation = 'vertical' | 'horizontal';
 
 const SWEEPS = 6;
-
-export type Band = {
-  generation: number;
-  count: number;
-  // The band's box, in layout coordinates.
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-};
-
-export type TreeLayout = {
-  orientation: Orientation;
-  // Each node's centre.
-  x: Float32Array;
-  y: Float32Array;
-  bands: Band[];
-  width: number;
-  height: number;
-};
 
 // Longest path from a root, by Kahn's algorithm. Nodes on a cycle in a
 // pedigree (bad data) are placed one below their deepest placed parent.
@@ -125,99 +99,4 @@ export function orderBands(g: Graph): number[][] {
   // End on a downward sweep, so hybrids follow their parents.
   for (let b = 1; b < count; b++) up(bands[b]);
   return bands;
-}
-
-// Places the ordered bands for `orientation` and `look`, choosing how many nodes go on
-// a line so the whole is closest to `aspect` (width / height).
-export function layOut(
-  g: Graph,
-  bands: number[][],
-  orientation: Orientation,
-  aspect: number,
-  look: Look,
-): TreeLayout {
-  const vertical = orientation === 'vertical';
-  const cellW = look.nodeWidth + look.colGap;
-  const cellH = look.nodeHeight + look.rowGap;
-  // Along a line, and from one line to the next.
-  const along = vertical ? cellW : cellH;
-  const across = vertical ? cellH : cellW;
-  const gap = look.bandGap[orientation];
-  const widest = Math.max(1, ...bands.map((b) => b.length));
-
-  const shapeOf = (perLine: number) => {
-    let lines = 0;
-    for (const b of bands) lines += Math.ceil(b.length / perLine);
-    const span = perLine * along;
-    const depth = lines * across + Math.max(0, bands.length - 1) * gap;
-    return vertical ? span / depth : depth / span;
-  };
-  // The aspect falls as lines lengthen (vertical) or rises (horizontal):
-  // search the whole range in steps, then refine near the best.
-  let perLine = widest;
-  let best = Infinity;
-  const consider = (p: number) => {
-    const off = Math.abs(Math.log(shapeOf(p) / aspect));
-    if (off < best) {
-      best = off;
-      perLine = p;
-    }
-  };
-  const step = Math.max(1, Math.floor(widest / 400));
-  for (let p = 1; p <= widest; p += step) consider(p);
-  for (
-    let p = Math.max(1, perLine - step);
-    p <= Math.min(widest, perLine + step);
-    p++
-  )
-    consider(p);
-
-  const x = new Float32Array(g.n);
-  const y = new Float32Array(g.n);
-  const out: Band[] = [];
-  const span = perLine * along;
-  let depth = 0;
-  bands.forEach((band, generation) => {
-    const lines = Math.ceil(band.length / perLine);
-    band.forEach((i, k) => {
-      const line = Math.floor(k / perLine);
-      // Centre a band's last, short line.
-      const onLine =
-        line === lines - 1 ? band.length - line * perLine : perLine;
-      const a =
-        ((perLine - onLine) * along) / 2 + (k % perLine) * along + along / 2;
-      const d = depth + line * across + across / 2;
-      if (vertical) {
-        x[i] = a;
-        y[i] = d;
-      } else {
-        x[i] = d;
-        y[i] = a;
-      }
-    });
-    const d1 = depth + lines * across;
-    out.push(
-      vertical
-        ? { generation, count: band.length, x0: 0, y0: depth, x1: span, y1: d1 }
-        : {
-            generation,
-            count: band.length,
-            x0: depth,
-            y0: 0,
-            x1: d1,
-            y1: span,
-          },
-    );
-    depth = d1 + gap;
-  });
-  depth -= gap;
-
-  return {
-    orientation,
-    x,
-    y,
-    bands: out,
-    width: vertical ? span : depth,
-    height: vertical ? depth : span,
-  };
 }

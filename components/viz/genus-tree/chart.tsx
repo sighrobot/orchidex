@@ -25,14 +25,7 @@ import type { Kind } from 'lib/types';
 
 import { buildGraph, KINDS, lineage } from './graph';
 import { orderBands, type Orientation } from './layout';
-import { BOXES, DOTS } from './looks';
-import {
-  KIND_COLORS,
-  POLLEN_COLOR,
-  SEED_COLOR,
-  TreeCanvas,
-  type Theme,
-} from './renderer';
+import { KIND_COLORS, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
 import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
@@ -62,17 +55,11 @@ const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
   },
 ];
 
-type View = 'boxes' | 'dots' | '3d' | '3d-year' | 'timeline';
+type View = '3d' | '3d-year' | 'timeline';
 
-const IN_3D: View[] = ['3d', '3d-year', 'timeline'];
+const VIEW_NAMES: View[] = ['3d', '3d-year', 'timeline'];
 
 const VIEWS: { value: View; label: string; title: string }[] = [
-  { value: 'boxes', label: 'Boxes', title: 'A named box per orchid' },
-  {
-    value: 'dots',
-    label: 'Dots',
-    title: 'A small dot per orchid; zoom in for names',
-  },
   {
     value: '3d',
     label: '3D',
@@ -111,8 +98,6 @@ const setParam = (name: string, value: string | null) => {
   else url.searchParams.set(name, value);
   window.history.replaceState(window.history.state, '', url);
 };
-
-type TreeView = TreeCanvas | TreeCanvas3D;
 
 const fetchTree = async (url: string): Promise<GenusTreeData> => {
   const res = await fetch(url);
@@ -175,11 +160,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     { revalidateOnFocus: false },
   );
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
-  const [tree, setTree] = React.useState<TreeView | null>(null);
+  const [tree, setTree] = React.useState<TreeCanvas3D | null>(null);
   const theme = THEMES[useResolvedTheme()];
 
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
-  const [view, setView] = React.useState<View>('boxes');
+  const [view, setView] = React.useState<View>('3d');
   const [flat, setFlat] = React.useState(false);
   const flatRef = React.useRef(flat);
   flatRef.current = flat;
@@ -206,7 +191,9 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     const o = params.get(PARAMS.orientation);
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
     const v = params.get(PARAMS.view);
-    if (v === 'dots' || IN_3D.includes(v as View)) setView(v as View);
+    if (VIEW_NAMES.includes(v as View)) setView(v as View);
+    // Views since retired (boxes, dots) open the default.
+    else if (v !== null) setParam(PARAMS.view, null);
     if (params.get(PARAMS.flat) === '1') setFlat(true);
   }, []);
   // After reading it above, so the first render doesn't wipe it.
@@ -219,7 +206,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const changeView = (value: View) => {
     setView(value);
-    setParam(PARAMS.view, value === 'boxes' ? null : value);
+    setParam(PARAMS.view, value === '3d' ? null : value);
   };
 
   // A renderer for the view, on the same canvas.
@@ -232,20 +219,13 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         setHovered(i === null ? null : { i, x, y }),
       onFlat: setFlat,
     };
-    const next = IN_3D.includes(view)
-      ? new TreeCanvas3D(
-          canvas,
-          callbacks,
-          view === '3d-year'
-            ? 'date'
-            : view === 'timeline'
-              ? 'timeline'
-              : 'grid',
-        )
-      : new TreeCanvas(canvas, callbacks, view === 'dots' ? DOTS : BOXES);
+    const next = new TreeCanvas3D(
+      canvas,
+      callbacks,
+      view === '3d-year' ? 'date' : view === 'timeline' ? 'timeline' : 'grid',
+    );
     // The top view lasts until it's turned off, across views and visits.
-    if (next instanceof TreeCanvas3D && view === '3d-year' && flatRef.current)
-      next.setFlat(true, false);
+    if (view === '3d-year' && flatRef.current) next.setFlat(true, false);
     setTree(next);
     setHovered(null);
     return () => next.destroy();
@@ -284,7 +264,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   }, [selected, graph]);
 
   const toggleFlat = () => {
-    if (tree instanceof TreeCanvas3D) tree.setFlat(!flat);
+    tree?.setFlat(!flat);
   };
 
   // Picking an orchid, in the tree or the search, lights its lineage,
@@ -371,7 +351,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
             {view === 'timeline' &&
               ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a ring as wide as it is busy; species and others with no date come first.'}
-            {IN_3D.includes(view) && view === '3d-year'
+            {view === '3d-year'
               ? ' Drag to move it, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every generation in one disc, and back.'
               : ' Drag to move it, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom.'}
           </>
