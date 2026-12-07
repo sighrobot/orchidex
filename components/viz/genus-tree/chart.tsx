@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Maximize, Minus, Pause, Plus, RotateCw, X } from 'lucide-react';
+import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
 import { H2 } from 'components/layout';
@@ -12,7 +13,14 @@ import { makeHrefGrex } from 'components/link/grex';
 import { useResolvedTheme } from 'lib/hooks/useResolvedTheme';
 import { DARK_COLORS } from 'lib/theme';
 
-import type { GenusTreeData } from 'lib/fetchers/genusTree';
+import {
+  POLLEN_OUTSIDE,
+  POLLEN_UNKNOWN,
+  SEED_OUTSIDE,
+  SEED_UNKNOWN,
+  type GenusTreeData,
+  type GenusTreeStats,
+} from 'lib/genusTree';
 import type { Kind } from 'lib/types';
 
 import { buildGraph, KINDS, lineage } from './graph';
@@ -93,6 +101,28 @@ const setParam = (name: string, value: string | null) => {
 
 type TreeView = TreeCanvas | TreeCanvas3D;
 
+const fetchTree = async (url: string): Promise<GenusTreeData> => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Couldn't load the tree (${res.status})`);
+  return res.json();
+};
+
+// A hybrid's seed parent or pollen parent when it isn't in the genus.
+function parentNote(
+  graph: ReturnType<typeof buildGraph>,
+  i: number,
+  seed: boolean,
+): string | null {
+  const role = seed ? 'Seed parent' : 'Pollen parent';
+  const f = graph.flags[i];
+  if (f & (seed ? SEED_UNKNOWN : POLLEN_UNKNOWN)) return `${role} unknown`;
+  if (f & (seed ? SEED_OUTSIDE : POLLEN_OUTSIDE)) {
+    const p = graph.foreign.get(i)?.find(([s]) => s === seed);
+    return p ? `${role}: ${p[1]} ${p[2]}` : `${role} from another genus`;
+  }
+  return null;
+}
+
 function Segmented<T extends string>({
   label,
   options,
@@ -124,14 +154,18 @@ function Segmented<T extends string>({
 
 // Every orchid in a genus once, each linked to its seed parent and pollen
 // parent, in one band per generation.
-export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
-  const { genus } = data;
+export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
+  const { genus } = stats;
+  const { data, error } = useSWR(
+    `/api/genus-tree/${encodeURIComponent(genus.toLowerCase())}`,
+    fetchTree,
+    { revalidateOnFocus: false },
+  );
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const [tree, setTree] = React.useState<TreeView | null>(null);
   const theme = THEMES[useResolvedTheme()];
 
-  const [orientation, setOrientation] =
-    React.useState<Orientation>('vertical');
+  const [orientation, setOrientation] = React.useState<Orientation>('vertical');
   const [view, setView] = React.useState<View>('boxes');
   const [spinning, setSpinning] = React.useState(false);
   const [selected, setSelected] = React.useState<number | null>(null);
@@ -142,8 +176,8 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
   } | null>(null);
 
   const graph = React.useMemo(
-    () => buildGraph(data.nodes, data.edges),
-    [data.nodes, data.edges],
+    () => buildGraph(data?.nodes ?? [], data?.edges ?? [], data?.foreign),
+    [data],
   );
   const bands = React.useMemo(() => orderBands(graph), [graph]);
   const lit = React.useMemo(
@@ -200,10 +234,9 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
     () => tree?.setLineage(lit, selected ?? -1),
     [tree, lit, selected],
   );
-  React.useEffect(
-    () => tree?.setGraph(graph, bands, orientation),
-    [tree, graph, bands, orientation],
-  );
+  React.useEffect(() => {
+    if (data) tree?.setGraph(graph, bands, orientation);
+  }, [tree, data, graph, bands, orientation]);
 
   const toggleSpin = () => {
     if (tree instanceof TreeCanvas3D) tree.setSpin(!spinning);
@@ -218,6 +251,7 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
 
   const wild = graph.kinds.reduce((n, k) => n + (k <= 1 ? 1 : 0), 0);
   const isItalic = (i: number) => graph.kinds[i] <= 1;
+  const short = stats.hybrids - stats.complete;
   const kindLabel = (i: number) =>
     LEGEND.find((l) => l.kind === KINDS[graph.kinds[i]])?.label ?? 'Hybrid';
 
@@ -228,7 +262,10 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
       </H2>
       <Toolbar
         leading={
-          <GenusInput value={genus.toLowerCase()} basePath='/learn/genus-tree' />
+          <GenusInput
+            value={genus.toLowerCase()}
+            basePath='/learn/genus-tree'
+          />
         }
         search={
           <Find
@@ -257,14 +294,33 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
       />
 
       <p className={style.summary}>
-        {plural(data.hybrids, 'hybrid', 'hybrids')} over{' '}
-        {plural(bands.length - 1, 'generation', 'generations')}, bred
-        from {fmt.format(wild)} species and natural hybrids. Each orchid
-        appears once. Click one to light up its ancestors and descendants.
-        {view === '3d-year' &&
-          ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge; species and others with no date fill the centre.'}
-        {(view === '3d' || view === '3d-year') &&
-          ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
+        {!data ? (
+          error ? (
+            error.message
+          ) : (
+            `Gathering ${plural(stats.hybrids, 'hybrid', 'hybrids')}…`
+          )
+        ) : (
+          <>
+            {plural(stats.hybrids, 'hybrid', 'hybrids')} over{' '}
+            {plural(Math.max(0, bands.length - 1), 'generation', 'generations')}
+            , bred from {fmt.format(wild)} species and natural hybrids. Each
+            orchid appears once. Click one to light up its ancestors and
+            descendants.
+            {short > 0 &&
+              ` ${plural(short, 'hybrid has', 'hybrids have')} a parent ${
+                stats.outside && stats.unresolved
+                  ? 'from another genus or unknown'
+                  : stats.outside
+                    ? 'from another genus'
+                    : 'we can’t identify'
+              }, drawn hollow.`}
+            {view === '3d-year' &&
+              ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
+            {(view === '3d' || view === '3d-year') &&
+              ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
+          </>
+        )}
       </p>
 
       <ul className={style.legend}>
@@ -285,6 +341,12 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
           <span className={style.line} style={{ background: POLLEN_COLOR }} />
           Pollen parent
         </li>
+        {short > 0 && (
+          <li>
+            <span className={style.hollow} />
+            Parent outside the genus or unknown
+          </li>
+        )}
       </ul>
 
       <div className={style.canvasWrap}>
@@ -293,6 +355,7 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
           ref={canvasRef}
           role='img'
           aria-label={`Genus tree of ${genus}: ${plural(graph.n, 'orchid', 'orchids')} in ${bands.length} bands, ${orientation}`}
+          aria-busy={!data}
         />
 
         {hovered && !tree?.labelled && (
@@ -366,6 +429,16 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
               {kindLabel(selected)}
               {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
             </div>
+            {[true, false].map((seed) => {
+              const note = parentNote(graph, selected, seed);
+              return (
+                note && (
+                  <div key={String(seed)} className={style.meta}>
+                    {note}
+                  </div>
+                )
+              );
+            })}
             <div className={style.meta}>
               {plural(lit.ancestors, 'ancestor', 'ancestors')},{' '}
               {plural(lit.descendants, 'descendant', 'descendants')}

@@ -2,14 +2,14 @@ import React from 'react';
 import { Metadata } from 'next';
 
 import GenusTreeChart from 'components/viz/genus-tree/chart';
-import Incomplete from 'components/viz/genus-tree/incomplete';
+import NoTree from 'components/viz/genus-tree/no-tree';
 import { APP_TITLE } from 'lib/constants';
-import { fetchCompleteGenera, fetchGenusTree } from 'lib/fetchers/genusTree';
+import { fetchGenusTreeStats, fetchHybridGenera } from 'lib/fetchers/genusTree';
 import { capitalize } from 'lib/utils';
 
 type Params = Promise<{ genus: string }>;
 
-// Registrations change slowly; rebuild each genus's tree once a day.
+// Registrations change slowly; rebuild each genus's page once a day.
 export const revalidate = 86400;
 
 export async function generateMetadata({
@@ -26,14 +26,15 @@ export async function generateMetadata({
   };
 }
 
+// The page carries the genus's counts; the chart fetches the tree itself,
+// which runs to megabytes for the largest genera.
 export default async function GenusTree({ params }: { params: Params }) {
   const { genus } = await params;
-  const data = await fetchGenusTree(decodeURIComponent(genus));
+  const stats = await fetchGenusTreeStats(decodeURIComponent(genus));
 
-  if (data.hybrids === 0 || data.complete < data.hybrids) {
-    const complete = await fetchCompleteGenera(12);
-    return <Incomplete data={data} complete={complete} />;
+  if (stats.hybrids === 0) {
+    return <NoTree genus={stats.genus} genera={await fetchHybridGenera(12)} />;
   }
 
-  return <GenusTreeChart key={data.genus} data={data} />;
+  return <GenusTreeChart key={stats.genus} stats={stats} />;
 }

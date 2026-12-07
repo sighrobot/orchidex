@@ -43,7 +43,8 @@ export type TreeLayout = {
 export function generationsOf(g: Graph): Int32Array {
   const gen = new Int32Array(g.n);
   const waiting = new Int32Array(g.n);
-  for (let i = 0; i < g.n; i++) waiting[i] = g.parentStart[i + 1] - g.parentStart[i];
+  for (let i = 0; i < g.n; i++)
+    waiting[i] = g.parentStart[i + 1] - g.parentStart[i];
   const queue: number[] = [];
   for (let i = 0; i < g.n; i++) if (!waiting[i]) queue.push(i);
   const done = new Uint8Array(g.n);
@@ -164,7 +165,11 @@ export function layOut(
   };
   const step = Math.max(1, Math.floor(widest / 400));
   for (let p = 1; p <= widest; p += step) consider(p);
-  for (let p = Math.max(1, perLine - step); p <= Math.min(widest, perLine + step); p++)
+  for (
+    let p = Math.max(1, perLine - step);
+    p <= Math.min(widest, perLine + step);
+    p++
+  )
     consider(p);
 
   const x = new Float32Array(g.n);
@@ -177,8 +182,10 @@ export function layOut(
     band.forEach((i, k) => {
       const line = Math.floor(k / perLine);
       // Centre a band's last, short line.
-      const onLine = line === lines - 1 ? band.length - line * perLine : perLine;
-      const a = ((perLine - onLine) * along) / 2 + (k % perLine) * along + along / 2;
+      const onLine =
+        line === lines - 1 ? band.length - line * perLine : perLine;
+      const a =
+        ((perLine - onLine) * along) / 2 + (k % perLine) * along + along / 2;
       const d = depth + line * across + across / 2;
       if (vertical) {
         x[i] = a;
@@ -192,7 +199,14 @@ export function layOut(
     out.push(
       vertical
         ? { generation, count: band.length, x0: 0, y0: depth, x1: span, y1: d1 }
-        : { generation, count: band.length, x0: depth, y0: 0, x1: d1, y1: span },
+        : {
+            generation,
+            count: band.length,
+            x0: depth,
+            y0: 0,
+            x1: d1,
+            y1: span,
+          },
     );
     depth = d1 + gap;
   });

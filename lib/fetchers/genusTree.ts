@@ -1,35 +1,22 @@
 import { queryOrThrow } from 'lib/storage/pg';
 import { capitalize } from 'lib/utils';
 
-import type { Kind } from 'lib/types';
+import {
+  POLLEN_OUTSIDE,
+  POLLEN_UNKNOWN,
+  SEED_OUTSIDE,
+  SEED_UNKNOWN,
+  type GenusTreeData,
+  type GenusTreeEdge,
+  type GenusTreeForeign,
+  type GenusTreeNode,
+  type GenusTreeStats,
+} from 'lib/genusTree';
 
-// One orchid in a genus tree: [id, epithet, kind, intergeneric, year
-// registered or null].
-export type GenusTreeNode = [string, string, Kind, boolean, number | null];
+const normalize = (raw: string) => capitalize(raw.trim().toLowerCase());
 
-// A parent link: [parent id, child id, role].
-export type GenusTreeEdge = [string, string, 'seed' | 'pollen'];
-
-export type GenusTreeData = {
-  // Capitalized, as registered.
-  genus: string;
-  // The genus's hybrids (RHS records of kind primary, complex or hybrid).
-  hybrids: number;
-  // Hybrids whose seed parent and pollen parent are both resolved nodes in
-  // the genus.
-  complete: number;
-  // Hybrids with a parent from another genus.
-  outside: number;
-  // Hybrids missing a resolved seed parent or pollen parent.
-  unresolved: number;
-  // The graph, only when every hybrid is complete: each orchid in the genus
-  // once, with every parent link between two of them. Species and natural
-  // hybrids appear only if something in the genus descends from them.
-  nodes: GenusTreeNode[];
-  edges: GenusTreeEdge[];
-};
-
-// Each hybrid's parent links, flagged by whether the parent is in the genus.
+// Each hybrid's parent links, flagged by whether the parent is in the
+// genus, and each hybrid's flags.
 const PARENT_LINKS = `
   g AS MATERIALIZED (
     SELECT id, source, kind FROM core.node WHERE genus = $1
@@ -39,29 +26,32 @@ const PARENT_LINKS = `
     WHERE source = 'rhs' AND kind IN ('primary', 'complex', 'hybrid')
   ),
   pe AS MATERIALIZED (
-    SELECT e.parent_id, e.child_id, e.role, p.genus = $1 AS inside
+    SELECT e.parent_id, e.child_id, e.role, p.genus = $1 AS inside,
+      p.genus, p.epithet
     FROM g
     JOIN core.edge e ON e.child_id = g.id
     JOIN core.node p ON p.id = e.parent_id
-  )`;
-
-const STATS_SQL = `
-  WITH ${PARENT_LINKS},
-  per AS (
+  ),
+  fl AS MATERIALIZED (
     SELECT hy.id,
-      bool_or(pe.role = 'seed') AND bool_or(pe.role = 'pollen') AS resolved,
-      coalesce(bool_or(NOT pe.inside), false) AS outside
+      CASE WHEN bool_or(pe.role = 'seed' AND NOT pe.inside) THEN ${SEED_OUTSIDE} ELSE 0 END
+      | CASE WHEN bool_or(pe.role = 'pollen' AND NOT pe.inside) THEN ${POLLEN_OUTSIDE} ELSE 0 END
+      | CASE WHEN bool_or(pe.role = 'seed') THEN 0 ELSE ${SEED_UNKNOWN} END
+      | CASE WHEN bool_or(pe.role = 'pollen') THEN 0 ELSE ${POLLEN_UNKNOWN} END
+      AS flags
     FROM hy LEFT JOIN pe ON pe.child_id = hy.id
     GROUP BY hy.id
-  )
-  SELECT count(*)::int AS hybrids,
-    count(*) FILTER (WHERE resolved AND NOT outside)::int AS complete,
-    count(*) FILTER (WHERE outside)::int AS outside,
-    count(*) FILTER (WHERE resolved IS NOT TRUE)::int AS unresolved
-  FROM per`;
+  )`;
 
-// Every link with both ends in the genus, and every orchid on one of them
-// (or a hybrid of the genus, though a complete genus has none off them).
+const STATS = `
+  count(*)::int AS hybrids,
+  count(*) FILTER (WHERE flags = 0)::int AS complete,
+  count(*) FILTER (WHERE flags & ${SEED_OUTSIDE | POLLEN_OUTSIDE} <> 0)::int AS outside,
+  count(*) FILTER (WHERE flags & ${SEED_UNKNOWN | POLLEN_UNKNOWN} <> 0)::int AS unresolved`;
+
+const STATS_SQL = `WITH ${PARENT_LINKS} SELECT ${STATS} FROM fl`;
+
+// Nodes numbered in id order; links and foreign parents by those numbers.
 const GRAPH_SQL = `
   WITH ${PARENT_LINKS},
   ed AS (
@@ -70,56 +60,74 @@ const GRAPH_SQL = `
   ),
   ids AS (
     SELECT id FROM hy UNION SELECT parent_id FROM ed UNION SELECT child_id FROM ed
+  ),
+  nd AS MATERIALIZED (
+    SELECT n.id, n.epithet, n.kind,
+      extract(year FROM n.registered_on)::int AS y,
+      coalesce(fl.flags, 0) AS flags,
+      (row_number() OVER (ORDER BY n.id))::int - 1 AS ix
+    FROM ids JOIN core.node n USING (id) LEFT JOIN fl USING (id)
   )
   SELECT
-    (SELECT coalesce(json_agg(json_build_array(
-      n.id, n.epithet, n.kind, n.is_intergeneric,
-      extract(year FROM n.registered_on)::int
-    ) ORDER BY n.id), '[]') FROM ids JOIN core.node n USING (id)) AS nodes,
-    (SELECT coalesce(json_agg(json_build_array(parent_id, child_id, role)
-      ORDER BY child_id, role), '[]') FROM ed) AS edges`;
+    (SELECT row_to_json(s) FROM (SELECT ${STATS} FROM fl) s) AS stats,
+    (SELECT coalesce(json_agg(json_build_array(id, epithet, kind, y, flags)
+      ORDER BY ix), '[]') FROM nd) AS nodes,
+    (SELECT coalesce(json_agg(json_build_array(a.ix, b.ix,
+      CASE WHEN ed.role = 'seed' THEN 1 ELSE 0 END)), '[]')
+      FROM ed JOIN nd a ON a.id = ed.parent_id JOIN nd b ON b.id = ed.child_id
+    ) AS edges,
+    (SELECT coalesce(json_agg(json_build_array(c.ix,
+      CASE WHEN pe.role = 'seed' THEN 1 ELSE 0 END, pe.genus, pe.epithet)), '[]')
+      FROM pe JOIN nd c ON c.id = pe.child_id WHERE NOT pe.inside
+    ) AS foreign`;
 
-export async function fetchGenusTree(rawGenus: string): Promise<GenusTreeData> {
-  const genus = capitalize(rawGenus.trim().toLowerCase());
-  const [stats] = (await queryOrThrow(STATS_SQL, [genus])) as unknown as {
-    hybrids: number;
-    complete: number;
-    outside: number;
-    unresolved: number;
-  }[];
-
-  const isComplete = stats.hybrids > 0 && stats.complete === stats.hybrids;
-  const [graph] = isComplete
-    ? ((await queryOrThrow(GRAPH_SQL, [genus])) as unknown as {
-        nodes: GenusTreeNode[];
-        edges: GenusTreeEdge[];
-      }[])
-    : [{ nodes: [], edges: [] }];
-
-  return { genus, ...stats, ...graph };
+// How much of a genus's tree is in the genus: quick, for the page.
+export async function fetchGenusTreeStats(
+  rawGenus: string,
+): Promise<GenusTreeStats> {
+  const genus = normalize(rawGenus);
+  const [stats] = (await queryOrThrow(STATS_SQL, [genus])) as unknown as Omit<
+    GenusTreeStats,
+    'genus'
+  >[];
+  return { genus, ...stats };
 }
 
-// Genera whose every hybrid is complete, most hybrids first: the ones the
-// genus tree can draw.
-const COMPLETE_GENERA_SQL = `
-  SELECT c.genus AS g, count(DISTINCT c.id)::int AS c
-  FROM core.node c
-  LEFT JOIN core.edge e ON e.child_id = c.id
-  LEFT JOIN core.node p ON p.id = e.parent_id
-  WHERE c.source = 'rhs' AND c.kind IN ('primary', 'complex', 'hybrid')
-    AND c.genus <> 'na'
-  GROUP BY c.genus
-  HAVING bool_and(p.genus IS NOT DISTINCT FROM c.genus)
-    AND count(*) FILTER (WHERE e.role = 'seed') = count(DISTINCT c.id)
-    AND count(*) FILTER (WHERE e.role = 'pollen') = count(DISTINCT c.id)
+// The whole tree: a few megabytes for the largest genera, so it's served
+// by /api/genus-tree rather than embedded in the page.
+export async function fetchGenusTree(rawGenus: string): Promise<GenusTreeData> {
+  const genus = normalize(rawGenus);
+  const [row] = (await queryOrThrow(GRAPH_SQL, [genus])) as unknown as {
+    stats: Omit<GenusTreeStats, 'genus'>;
+    nodes: GenusTreeNode[];
+    edges: GenusTreeEdge[];
+    foreign: GenusTreeForeign[];
+  }[];
+  return {
+    genus,
+    ...row.stats,
+    nodes: row.nodes,
+    edges: row.edges,
+    foreign: row.foreign,
+  };
+}
+
+// Genera with registered hybrids, most first: the ones with a tree.
+const HYBRID_GENERA_SQL = `
+  SELECT genus AS g, count(*)::int AS c
+  FROM core.node
+  WHERE source = 'rhs' AND kind IN ('primary', 'complex', 'hybrid')
+    AND genus <> 'na'
+  GROUP BY genus
   ORDER BY 2 DESC, 1
   LIMIT $1`;
 
-export async function fetchCompleteGenera(
+export async function fetchHybridGenera(
   limit: number,
 ): Promise<{ genus: string; hybrids: number }[]> {
-  const rows = (await queryOrThrow(COMPLETE_GENERA_SQL, [
-    limit,
-  ])) as unknown as { g: string; c: number }[];
+  const rows = (await queryOrThrow(HYBRID_GENERA_SQL, [limit])) as unknown as {
+    g: string;
+    c: number;
+  }[];
   return rows.map((r) => ({ genus: r.g, hybrids: Number(r.c) }));
 }

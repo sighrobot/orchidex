@@ -102,7 +102,7 @@
   text-decoration: underline;
 }
 
-.incomplete {
+.noTree {
   max-width: 640px;
   font-size: 15px;
 
@@ -217,4 +217,12 @@
       background: var(--hover);
     }
   }
+}
+
+// A hybrid with a parent outside the genus or unknown.
+.hollow {
+  width: 10px;
+  height: 10px;
+  border: 2.5px solid #97999a;
+  border-radius: 50%;
 }

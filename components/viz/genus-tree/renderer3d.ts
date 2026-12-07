@@ -34,7 +34,7 @@ const PADDING = 24;
 const CLICK_SLOP = 4;
 const IDLE_MS = 150;
 // While moving, at most this many links are drawn.
-const MOVING_EDGES = 20000;
+const MOVING_EDGES = 8000;
 const CROWD = 4000;
 const MIN_EDGE_ALPHA = 0.1;
 // Names show beside dots this many pixels wide or more.
@@ -61,6 +61,10 @@ export type Arrangement = 'grid' | 'date';
 
 // Points around a disc's edge and a year ring.
 const ROUND = 72;
+// A darker ring every this many years; a faint one every year between.
+const MAJOR = 5;
+// Rings closer than this many pixels to the last one drawn are left out.
+const MIN_RING_PX = 3;
 // An empty year still widens the rings this much, so time keeps going.
 const EMPTY_YEAR = SPACING * 0.3;
 // Sunflower packing: a dot every SPACING or so.
@@ -112,8 +116,7 @@ export class TreeCanvas3D {
   private arrangement: Arrangement;
   private time: TimeRings | null = null;
   // Where this frame's plate names went, for the year labels to avoid.
-  private nameBoxes: { y0: number; y1: number; x0: number; x1: number }[] =
-    [];
+  private nameBoxes: { y0: number; y1: number; x0: number; x1: number }[] = [];
   private radius = 1;
 
   // Camera: turned by yaw and pitch about the tree's centre, seen from
@@ -215,7 +218,7 @@ export class TreeCanvas3D {
     this.time = null;
     this.plates =
       this.arrangement === 'date'
-        ? this.byDate(bands) ?? this.inGrids(bands)
+        ? (this.byDate(bands) ?? this.inGrids(bands))
         : this.inGrids(bands);
 
     let r = 1;
@@ -386,7 +389,8 @@ export class TreeCanvas3D {
         for (const i of members) {
           let pick = 0;
           for (let j = 1; j < yr.length; j++)
-            if (on[j].length / yr[j].cap < on[pick].length / yr[pick].cap) pick = j;
+            if (on[j].length / yr[j].cap < on[pick].length / yr[pick].cap)
+              pick = j;
           on[pick].push(i);
         }
         yr.forEach(({ r: radius, cap }, j) => {
@@ -403,7 +407,12 @@ export class TreeCanvas3D {
     });
   }
 
-  private disc(generation: number, members: number[], b: number, r: number): Plate {
+  private disc(
+    generation: number,
+    members: number[],
+    b: number,
+    r: number,
+  ): Plate {
     return {
       generation,
       b,
@@ -414,9 +423,9 @@ export class TreeCanvas3D {
     };
   }
 
-  private circle(b: number, r: number) {
-    return Array.from({ length: ROUND }, (_, k) => {
-      const a = (k / ROUND) * 2 * Math.PI;
+  private circle(b: number, r: number, points = ROUND) {
+    return Array.from({ length: points }, (_, k) => {
+      const a = (k / points) * 2 * Math.PI;
       return this.place(b, r * Math.cos(a), r * Math.sin(a));
     });
   }
@@ -424,23 +433,20 @@ export class TreeCanvas3D {
   // Where `year`'s ring starts, in world units from a plate's centre.
   private yearR(year: number) {
     const t = this.time!;
-    return t.starts[Math.max(0, Math.min(t.last - t.first + 1, year - t.first))];
+    return t.starts[
+      Math.max(0, Math.min(t.last - t.first + 1, year - t.first))
+    ];
   }
 
-  // Year steps that keep tick labels apart: decades, or wider for long
-  // spans.
-  private yearStep() {
-    const t = this.time!;
-    const span = t.last - t.first;
-    return span > 200 ? 50 : span > 100 ? 25 : 10;
-  }
-
-  // The decades (or wider steps) that get a ring, past the first year.
+  // The years with a darker ring, past the first year.
   private ringYears() {
     const t = this.time!;
-    const step = this.yearStep();
     const out: number[] = [];
-    for (let y = Math.ceil((t.first + 1) / step) * step; y <= t.last; y += step)
+    for (
+      let y = Math.ceil((t.first + 1) / MAJOR) * MAJOR;
+      y <= t.last;
+      y += MAJOR
+    )
       out.push(y);
     return out;
   }
@@ -573,7 +579,12 @@ export class TreeCanvas3D {
     const cx = sx - this.w / 2;
     const cy = sy - this.h / 2;
     if (!animate) this.touch();
-    this.go(zoom, cx - (cx - this.panX) * f, cy - (cy - this.panY) * f, animate);
+    this.go(
+      zoom,
+      cx - (cx - this.panX) * f,
+      cy - (cy - this.panY) * f,
+      animate,
+    );
   }
 
   private resize() {
@@ -842,17 +853,16 @@ export class TreeCanvas3D {
       .map((p) => ({ p, d: this.projectPoint(p.centre).d }))
       .sort((a, b) => b.d - a.d);
     const named: number[] = [];
+    const plateFill = mixColor(theme.fg, theme.bg, 0.06);
     for (const { p } of order) {
       const c = p.corners.map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       ctx.beginPath();
       c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
       ctx.closePath();
-      ctx.fillStyle = theme.bg;
-      ctx.globalAlpha = 0.55;
-      ctx.fill();
-      ctx.fillStyle = theme.fg;
-      ctx.globalAlpha = 0.035;
+      // One fill: the background, tinted, over most of what's behind.
+      ctx.fillStyle = plateFill;
+      ctx.globalAlpha = 0.57;
       ctx.fill();
       ctx.globalAlpha = 0.25;
       ctx.lineWidth = 1;
@@ -884,20 +894,52 @@ export class TreeCanvas3D {
     if (this.time) this.yearTicks();
   }
 
-  // Faint rings on a plate at the undated core and each decade, so a year
-  // lines up from plate to plate.
+  // Rings on a plate: the undated core's edge and every fifth year
+  // darker, every year between faint, so a year lines up from plate to
+  // plate. Rings too close together on screen to tell apart are skipped.
   private yearLines(p: Plate) {
     const t = this.time!;
     const { ctx } = this;
-    ctx.globalAlpha = 0.16;
-    ctx.beginPath();
-    for (const r of [t.core, ...this.ringYears().map((y) => this.yearR(y))]) {
-      const c = this.circle(p.b, r).map((q) => this.projectPoint(q));
-      if (c.some((q) => q.d <= 0)) continue;
-      c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-      ctx.closePath();
+    const c = this.projectPoint(p.centre);
+    if (c.d <= 0) return;
+    // Pixels per world unit across the plate, at its widest on screen.
+    const ex = this.projectPoint(this.place(p.b, t.outer, 0));
+    const ey = this.projectPoint(this.place(p.b, 0, t.outer));
+    const px =
+      Math.max(
+        Math.hypot(ex.x - c.x, ex.y - c.y),
+        Math.hypot(ey.x - c.x, ey.y - c.y),
+      ) / t.outer;
+    const span = t.last - t.first + 1;
+    const major = new Path2D();
+    const minor = new Path2D();
+    const ring = (path: Path2D, r: number) => {
+      const points = Math.max(24, Math.min(ROUND, Math.round((r * px) / 4)));
+      const q = this.circle(p.b, r, points).map((v) => this.projectPoint(v));
+      if (q.some((v) => v.d <= 0)) return;
+      q.forEach((v, k) => (k ? path.lineTo(v.x, v.y) : path.moveTo(v.x, v.y)));
+      path.closePath();
+    };
+    ring(major, t.core);
+    let last = t.core;
+    for (let k = 1; k < span; k++) {
+      const year = t.first + k;
+      const r = t.starts[k];
+      const isMajor = year % MAJOR === 0;
+      // A major ring always shows unless it would touch the last; a minor
+      // one only with room on both sides.
+      const next = k + 1 < span ? t.starts[k + 1] : t.outer;
+      if ((r - last) * px < MIN_RING_PX) continue;
+      if (!isMajor && (next - r) * px < MIN_RING_PX) continue;
+      ring(isMajor ? major : minor, r);
+      last = r;
     }
-    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = this.theme.fg;
+    ctx.globalAlpha = 0.07;
+    ctx.stroke(minor);
+    ctx.globalAlpha = 0.2;
+    ctx.stroke(major);
   }
 
   // Years along one radius of the last plate (the latest generation): the
@@ -929,7 +971,10 @@ export class TreeCanvas3D {
       // Longest first; then away from the other plates, then rightward,
       // clear of the plate names on the left.
       const score =
-        len * (1 + 0.15 * ((dx * sx + dy * sy) / (len || 1)) + 0.1 * (dx / (len || 1)));
+        len *
+        (1 +
+          0.15 * ((dx * sx + dy * sy) / (len || 1)) +
+          0.1 * (dx / (len || 1)));
       if (score > bestScore) {
         bestScore = score;
         best = a;
@@ -949,9 +994,15 @@ export class TreeCanvas3D {
       if (s.d <= 0 || s.x < 0 || s.x > w || s.y < 0 || s.y > h) return;
       const tw = ctx.measureText(text).width / 2 + 3;
       if (
-        taken.some(([x, y]) => Math.abs(x - s.x) < tw * 2 + 6 && Math.abs(y - s.y) < 14) ||
+        taken.some(
+          ([x, y]) => Math.abs(x - s.x) < tw * 2 + 6 && Math.abs(y - s.y) < 14,
+        ) ||
         this.nameBoxes.some(
-          (b) => b.x0 < s.x + tw && s.x - tw < b.x1 && b.y0 < s.y + 8 && s.y - 8 < b.y1,
+          (b) =>
+            b.x0 < s.x + tw &&
+            s.x - tw < b.x1 &&
+            b.y0 < s.y + 8 &&
+            s.y - 8 < b.y1,
         )
       )
         return;
@@ -995,6 +1046,23 @@ export class TreeCanvas3D {
         : KIND_COLORS[kind];
       ctx.fill(path);
     });
+    // Hybrids short of a parent in the genus: hollowed out.
+    const holes = new Path2D();
+    let any = false;
+    for (const i of members) {
+      if (!g.flags[i] || sd[i] <= 0) continue;
+      const r = (DOT / 2) * ss[i];
+      if (r < 2.5) continue;
+      if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r) continue;
+      any = true;
+      const hole = Math.min(r * 0.55, r - 1.5);
+      holes.moveTo(sx[i] + hole, sy[i]);
+      holes.arc(sx[i], sy[i], hole, 0, 2 * Math.PI);
+    }
+    if (any) {
+      ctx.fillStyle = this.theme.bg;
+      ctx.fill(holes);
+    }
   }
 
   private ring(i: number, width: number) {
@@ -1053,7 +1121,7 @@ export class TreeCanvas3D {
     for (const italic of [false, true]) {
       ctx.font = `${italic ? 'italic ' : ''}11px ${this.fontFamily}`;
       for (const i of list) {
-        if ((g.kinds[i] <= 1) !== italic || this.sd[i] <= 0) continue;
+        if (g.kinds[i] <= 1 !== italic || this.sd[i] <= 0) continue;
         const text = fitText(ctx, g.epithets[i], 140);
         const x = sx[i] + Math.max(3, (DOT / 2) * ss[i]) + 4;
         const tw = ctx.measureText(text).width;
@@ -1093,7 +1161,8 @@ export class TreeCanvas3D {
       const box = { x0: x - tw - 6, x1: x + 6, y0: y - 9, y1: y + 9 };
       if (
         taken.some(
-          (t) => t.x0 < box.x1 && box.x0 < t.x1 && t.y0 < box.y1 && box.y0 < t.y1,
+          (t) =>
+            t.x0 < box.x1 && box.x0 < t.x1 && t.y0 < box.y1 && box.y0 < t.y1,
         )
       )
         continue;

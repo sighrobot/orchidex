@@ -14,6 +14,9 @@ export const KIND_COLORS: Record<(typeof KINDS)[number], string> = {
   complex: '#97999a',
   hybrid: '#97999a',
 };
+// The coloured edge left round a hollow node, in pixels.
+const HOLLOW_RIM_PX = 2.5;
+
 export const SEED_COLOR = 'rgb(218, 112, 214)';
 export const POLLEN_COLOR = 'rgb(232, 160, 40)';
 
@@ -184,7 +187,13 @@ export class TreeCanvas {
     const g = this.g;
     if (!g) return;
     this.shape = shapeOf(this.aspect);
-    const layout = layOut(g, this.bands, this.orientation, Math.exp(this.shape), this.look);
+    const layout = layOut(
+      g,
+      this.bands,
+      this.orientation,
+      Math.exp(this.shape),
+      this.look,
+    );
     const keep = !!this.lit;
     this.layout = layout;
     this.grid.clear();
@@ -298,7 +307,9 @@ export class TreeCanvas {
     const b = { x: (cx - tx) / k, y: (cy - ty) / k };
     const step = (now: number) => {
       const t = ease(Math.min(1, (now - start) / duration));
-      const kk = Math.exp(Math.log(from.k) + (Math.log(k) - Math.log(from.k)) * t);
+      const kk = Math.exp(
+        Math.log(from.k) + (Math.log(k) - Math.log(from.k)) * t,
+      );
       const wx = a.x + (b.x - a.x) * t;
       const wy = a.y + (b.y - a.y) * t;
       this.k = kk;
@@ -528,8 +539,7 @@ export class TreeCanvas {
     const vx1 = Math.min(l.width, (this.w - this.tx) / this.k);
     const vy1 = Math.min(l.height, (this.h - this.ty) / this.k);
     if (vx1 <= vx0 || vy1 <= vy0) return 0;
-    const share =
-      ((vx1 - vx0) * (vy1 - vy0)) / Math.max(1, l.width * l.height);
+    const share = ((vx1 - vx0) * (vy1 - vy0)) / Math.max(1, l.width * l.height);
     return share * (g.n + g.m);
   }
 
@@ -566,7 +576,8 @@ export class TreeCanvas {
       // stretched too far to stand in.
       const stale =
         !c.valid ||
-        (!this.interacting && (ratio !== 1 || c.tx !== this.tx || c.ty !== this.ty)) ||
+        (!this.interacting &&
+          (ratio !== 1 || c.tx !== this.tx || c.ty !== this.ty)) ||
         (performance.now() - c.at > 400 && (ratio > 3 || ratio < 0.4));
       if (stale) this.renderCache();
       this.blit();
@@ -584,7 +595,10 @@ export class TreeCanvas {
     const s = Math.min(this.dpr, 2);
     const cw = this.w + 2 * mx;
     const ch = this.h + 2 * my;
-    if (c.canvas.width !== Math.round(cw * s) || c.canvas.height !== Math.round(ch * s)) {
+    if (
+      c.canvas.width !== Math.round(cw * s) ||
+      c.canvas.height !== Math.round(ch * s)
+    ) {
       c.canvas.width = Math.round(cw * s);
       c.canvas.height = Math.round(ch * s);
     }
@@ -678,9 +692,13 @@ export class TreeCanvas {
     // Thousands of links on screen would merge into a solid mass: fade
     // them as they crowd.
     const crowd = (count: number) =>
-      Math.max(MIN_EDGE_ALPHA, Math.min(1, Math.sqrt(CROWD / Math.max(1, count))));
+      Math.max(
+        MIN_EDGE_ALPHA,
+        Math.min(1, Math.sqrt(CROWD / Math.max(1, count))),
+      );
     ctx.lineWidth = 1 / k;
-    const edgeColor = (t: number) => mixColor(theme.fg, theme.bg, EDGE_ALPHA * t);
+    const edgeColor = (t: number) =>
+      mixColor(theme.fg, theme.bg, EDGE_ALPHA * t);
     if (lit) {
       const path = edgePath((e) => !lit.edges[e]);
       ctx.strokeStyle = edgeColor(0.4 * crowd(drawn));
@@ -731,6 +749,39 @@ export class TreeCanvas {
     };
     if (lit) fill(true);
     fill(false);
+    // Hybrids short of a parent in the genus: hollowed out, once there's
+    // room to see a hole.
+    const rim = HOLLOW_RIM_PX / k;
+    if (hw - rim >= 0.75 / k) {
+      const holes = new Path2D();
+      let any = false;
+      for (const i of visible) {
+        if (!g.flags[i]) continue;
+        any = true;
+        if (circle) {
+          holes.moveTo(x[i] + hw - rim, y[i]);
+          holes.arc(x[i], y[i], hw - rim, 0, 2 * Math.PI);
+        } else if (round)
+          holes.roundRect(
+            x[i] - hw + rim,
+            y[i] - hh + rim,
+            2 * (hw - rim),
+            2 * (hh - rim),
+            4,
+          );
+        else
+          holes.rect(
+            x[i] - hw + rim,
+            y[i] - hh + rim,
+            2 * (hw - rim),
+            2 * Math.max(0, hh - rim),
+          );
+      }
+      if (any) {
+        ctx.fillStyle = theme.bg;
+        ctx.fill(holes);
+      }
+    }
     this.outline(ctx, k, this.focus, 3);
 
     // Names: beneath dots once there's room, inside boxes once legible.
@@ -743,8 +794,10 @@ export class TreeCanvas {
       for (const italic of [false, true]) {
         ctx.font = `${italic ? 'italic ' : ''}${FONT_SIZE}px ${this.fontFamily}`;
         for (const i of visible) {
-          if ((g.kinds[i] <= 1) !== italic) continue; // species, natural
+          if (g.kinds[i] <= 1 !== italic) continue; // species, natural
           ctx.globalAlpha = lit && !lit.nodes[i] ? FADED : 1;
+          // Hollow boxes take the text colour.
+          ctx.fillStyle = g.flags[i] ? theme.fg : 'white';
           ctx.fillText(this.label(ctx, i), x[i], y[i] + 0.5);
         }
       }
@@ -807,7 +860,7 @@ export class TreeCanvas {
     for (const italic of [false, true]) {
       ctx.font = `${italic ? 'italic ' : ''}11px ${this.fontFamily}`;
       for (const i of visible) {
-        if ((g.kinds[i] <= 1) !== italic) continue; // species, natural
+        if (g.kinds[i] <= 1 !== italic) continue; // species, natural
         let cut = this.cuts.get(i);
         if (!cut || cut.room !== room) {
           cut = { room, text: fitText(ctx, g.epithets[i], room) };
@@ -860,7 +913,11 @@ export class TreeCanvas {
             `${ordinal(b.generation)} gen. · ${count}`,
             ordinal(b.generation),
           ]
-        : [`Species and natural hybrids · ${count}`, `Species · ${count}`, 'Species'];
+        : [
+            `Species and natural hybrids · ${count}`,
+            `Species · ${count}`,
+            'Species',
+          ];
       const text = options.find((t) => lx + ctx.measureText(t).width <= end);
       if (!text) return;
       // Slide along the band's edge to stay in view.

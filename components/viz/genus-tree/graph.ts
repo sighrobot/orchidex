@@ -1,4 +1,8 @@
-import type { GenusTreeEdge, GenusTreeNode } from 'lib/fetchers/genusTree';
+import type {
+  GenusTreeEdge,
+  GenusTreeForeign,
+  GenusTreeNode,
+} from 'lib/genusTree';
 import type { Kind } from 'lib/types';
 
 // A genus tree in arrays indexed by node, for the layout and the canvas:
@@ -6,7 +10,13 @@ import type { Kind } from 'lib/types';
 // children in compressed rows (`parentStart[i]` to `parentStart[i + 1]` in
 // `parentList`, and likewise for children).
 
-export const KINDS: Kind[] = ['species', 'natural', 'primary', 'complex', 'hybrid'];
+export const KINDS: Kind[] = [
+  'species',
+  'natural',
+  'primary',
+  'complex',
+  'hybrid',
+];
 
 export type Graph = {
   n: number;
@@ -15,6 +25,10 @@ export type Graph = {
   epithets: string[];
   kinds: Uint8Array; // index into KINDS
   years: (number | null)[];
+  // Why a hybrid is short of a parent in the genus (SEED_OUTSIDE etc.).
+  flags: Uint8Array;
+  // Parents from other genera, by child: [seed, genus, epithet].
+  foreign: Map<number, [boolean, string, string][]>;
   edgeParent: Int32Array;
   edgeChild: Int32Array;
   edgeSeed: Uint8Array; // 1 seed, 0 pollen
@@ -28,23 +42,30 @@ export type Graph = {
 export function buildGraph(
   nodes: GenusTreeNode[],
   edges: GenusTreeEdge[],
+  foreignParents: GenusTreeForeign[] = [],
 ): Graph {
   const n = nodes.length;
   const indexOf = new Map<string, number>();
   nodes.forEach(([id], i) => indexOf.set(id, i));
 
   const kept = edges.filter(
-    ([p, c]) => indexOf.has(p) && indexOf.has(c) && p !== c,
+    ([p, c]) => p !== c && p >= 0 && c >= 0 && p < n && c < n,
   );
   const m = kept.length;
   const edgeParent = new Int32Array(m);
   const edgeChild = new Int32Array(m);
   const edgeSeed = new Uint8Array(m);
-  kept.forEach(([p, c, role], e) => {
-    edgeParent[e] = indexOf.get(p)!;
-    edgeChild[e] = indexOf.get(c)!;
-    edgeSeed[e] = role === 'seed' ? 1 : 0;
+  kept.forEach(([p, c, seed], e) => {
+    edgeParent[e] = p;
+    edgeChild[e] = c;
+    edgeSeed[e] = seed ? 1 : 0;
   });
+
+  const foreign = new Map<number, [boolean, string, string][]>();
+  for (const [c, seed, genus, epithet] of foreignParents) {
+    if (!foreign.has(c)) foreign.set(c, []);
+    foreign.get(c)!.push([!!seed, genus, epithet]);
+  }
 
   const rows = (key: Int32Array) => {
     const start = new Int32Array(n + 1);
@@ -64,7 +85,9 @@ export function buildGraph(
     ids: nodes.map(([id]) => id),
     epithets: nodes.map(([, e]) => e),
     kinds: Uint8Array.from(nodes, ([, , k]) => Math.max(0, KINDS.indexOf(k))),
-    years: nodes.map(([, , , , y]) => y),
+    years: nodes.map(([, , , y]) => y),
+    flags: Uint8Array.from(nodes, ([, , , , f]) => f ?? 0),
+    foreign,
     edgeParent,
     edgeChild,
     edgeSeed,

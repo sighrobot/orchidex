@@ -3,7 +3,7 @@ import type { MetadataRoute } from 'next';
 import { makeHrefGrex } from 'components/link/grex';
 import { makeHrefPeople } from 'components/link/people';
 import { GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
-import { fetchCompleteGenera } from 'lib/fetchers/genusTree';
+import { fetchHybridGenera } from 'lib/fetchers/genusTree';
 import { SITE_URL, SITEMAP_IDS } from 'lib/sitemap';
 import { queryOrThrow } from 'lib/storage/pg';
 
@@ -58,7 +58,7 @@ export default async function sitemap(props: {
         .filter((genus) => GENUS_TO_ABBREVIATION[genus])
         .map((genus) => encodeURIComponent(genus.toLowerCase()));
 
-      const trees = (await fetchCompleteGenera(10000))
+      const trees = (await fetchHybridGenera(10000))
         .filter(({ genus }) => GENUS_TO_ABBREVIATION[genus])
         .map(({ genus }) => encodeURIComponent(genus.toLowerCase()));
 
