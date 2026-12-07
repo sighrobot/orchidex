@@ -179,6 +179,13 @@ $narrow: 720px;
   display: none;
 }
 
+// The synonym a search found it by, on its own line under the name.
+.matchedName {
+  display: block;
+  font-size: 0.875em;
+  color: t.fg(0.5);
+}
+
 // Same colours as the card pills, as tinted labels.
 .tag {
   --tag: t.fg();

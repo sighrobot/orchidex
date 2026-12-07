@@ -247,6 +247,11 @@ const BaseCells = ({
         {/* Phones get the abbreviated genus (e.g. Rlc.), as in parentage. */}
         <Name abbreviate className={style.shortName} grex={grex} />
         <Tags grex={grex} />
+        {grex.matched_name && (
+          <span className={style.matchedName}>
+            syn. <Name grex={grex.matched_name} link={false} />
+          </span>
+        )}
       </td>
       <td className={style.parentage}>
         <div className={style.cross}>

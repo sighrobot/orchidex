@@ -100,6 +100,27 @@ const SEARCH_SETTINGS = { work_mem: '8MB' };
 
 export type SearchResult = { results: Grex[]; total: number };
 
+// The other name a row was found by (a synonym, or an RHS record under an
+// older genus), when the name it goes by doesn't match: searching
+// "bulbophyllum" finds Dendrobium bifalce as Bulbophyllum oncidiochilum.
+// core.search() doesn't say which name matched, so it's looked up here, only
+// for the rows on the page. The same matching as core.search(): every word of
+// the query as a prefix, preferring an exact name, then whole words.
+function matchedNameColumn(q: string) {
+  const key = `core.name_key('', ${q})`;
+  return `
+  CASE WHEN NOT to_tsvector('simple', core.name_key(n.genus, n.epithet))
+      @@ core.prefix_query(${key}) THEN (
+    SELECT json_build_object('genus', k.genus, 'epithet', k.epithet)
+    FROM core.names k
+    WHERE k.node_id = n.id AND k.words @@ core.prefix_query(${key})
+    ORDER BY k.key = ${key} DESC,
+      k.words @@ plainto_tsquery('simple', ${key}) DESC,
+      k.source DESC, k.source_id
+    LIMIT 1
+  ) END AS matched_name`;
+}
+
 // `limit` and `offset` may come straight from a URL; they're clamped here.
 // With no criteria this pages through the whole registry.
 export async function searchRegistry(
@@ -114,11 +135,14 @@ export async function searchRegistry(
 
   const where: string[] = [];
   let from = 'core.node n';
+  let matchedName = '';
 
   if (p.q) {
     // core.search() must be called with the text as a parameter of a one-off
     // query, as here, so the planner sees it.
-    from = `core.search(${add(expandAbbreviation(p.q))}) s JOIN core.node n ON n.id = s.id`;
+    const q = add(expandAbbreviation(p.q));
+    from = `core.search(${q}) s JOIN core.node n ON n.id = s.id`;
+    matchedName = `, ${matchedNameColumn(q)}`;
   }
 
   if (p.genus) where.push(matchColumn('genus', p.genus, add));
@@ -170,7 +194,7 @@ export async function searchRegistry(
       ORDER BY ord
       LIMIT ${add(safeLimit)} OFFSET ${add(safeOffset)}
     )
-    SELECT ${GREX_COLUMNS}, page.total_count
+    SELECT ${GREX_COLUMNS}${matchedName}, page.total_count
     FROM page JOIN core.node n ON n.id = page.id ${GREX_JOINS}
     ORDER BY page.ord`;
 
