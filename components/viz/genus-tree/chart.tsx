@@ -72,7 +72,7 @@ const VIEWS: { value: View; label: string; title: string }[] = [
     value: '3d-year',
     label: '3D by year',
     title:
-      'Stacked plates, each orchid placed along a shared time axis by the year it was registered',
+      'Stacked plates cut like a tree trunk: the oldest orchids in the middle, a ring for each year out to the newest',
   },
 ];
 
@@ -261,6 +261,8 @@ export default function GenusTreeChart({ data }: { data: GenusTreeData }) {
         {plural(bands.length - 1, 'generation', 'generations')}, bred
         from {fmt.format(wild)} species and natural hybrids. Each orchid
         appears once. Click one to light up its ancestors and descendants.
+        {view === '3d-year' &&
+          ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge; species and others with no date fill the centre.'}
         {(view === '3d' || view === '3d-year') &&
           ' Drag to turn the tree, shift-drag to move it, scroll to zoom.'}
       </p>

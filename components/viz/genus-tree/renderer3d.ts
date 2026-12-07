@@ -50,23 +50,31 @@ const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
   horizontal: { yaw: -0.55, pitch: 0.28 },
 };
 
+// The vertical view's tilt for tree rings.
+const RING_PITCH = 0.75;
+
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
-// How orchids sit on a plate: in a square grid, or along a time axis
-// shared by every plate, by the year they were registered.
+// How orchids sit on a plate: in a square grid, or in rings by the year
+// they were registered, like the rings of a tree.
 export type Arrangement = 'grid' | 'date';
 
-// Columns between the undated block and the first year.
-const UNDATED_GAP = 3;
+// Points around a disc's edge and a year ring.
+const ROUND = 72;
+// An empty year still widens the rings this much, so time keeps going.
+const EMPTY_YEAR = SPACING * 0.3;
+// Sunflower packing: a dot every SPACING or so.
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+const PACK = SPACING / Math.sqrt(Math.PI);
 
-type TimeAxis = {
+type TimeRings = {
   first: number;
   last: number;
-  // Columns per year, and in the undated block; columns and rows in all.
-  perYear: number;
-  undated: number;
-  columns: number;
-  rows: number;
+  // Radius of the undated core, and where each year's ring starts (one
+  // more entry for the outer edge), the same on every plate.
+  core: number;
+  starts: Float64Array;
+  outer: number;
 };
 
 type Plate = {
@@ -102,7 +110,7 @@ export class TreeCanvas3D {
   private ss = new Float32Array(0); // pixels per world unit
   private plates: Plate[] = [];
   private arrangement: Arrangement;
-  private time: TimeAxis | null = null;
+  private time: TimeRings | null = null;
   // Where this frame's plate names went, for the year labels to avoid.
   private nameBoxes: { y0: number; y1: number; x0: number; x1: number }[] =
     [];
@@ -182,8 +190,11 @@ export class TreeCanvas3D {
     this.g = g;
     this.orientation = orientation;
     this.layOut(bands);
-    this.yaw = VIEWS[orientation].yaw;
-    this.pitch = VIEWS[orientation].pitch;
+    const view = VIEWS[orientation];
+    this.yaw = view.yaw;
+    // Discs read as rings when seen more from above.
+    this.pitch =
+      this.time && orientation === 'vertical' ? RING_PITCH : view.pitch;
     if (this.lit) this.frameNodes(this.lit.nodes, false);
     else this.fit(false);
   }
@@ -216,11 +227,10 @@ export class TreeCanvas3D {
   }
 
   // The generation axis and a plate's two axes, as world coordinates. In
-  // horizontal, a plate stands upright with u running up it, so a time
-  // axis rises rather than running away from the viewer.
+  // horizontal, a plate stands upright.
   private place(b: number, u: number, v: number): [number, number, number] {
     if (this.orientation === 'vertical') return [u, b, v];
-    return this.time ? [b, u, v] : [b, v, u];
+    return [b, v, u];
   }
 
   // Where generation `generation` of `count` sits, plates `gap` apart and
@@ -287,11 +297,12 @@ export class TreeCanvas3D {
     });
   }
 
-  // Every plate the same size, across a shared time axis: an orchid's
-  // place along it is its registration year, and orchids of one year on
-  // one plate fill a column (or a few, if one column would be too deep)
-  // in the band's order. Orchids with no date (species, natural hybrids)
-  // fill a block before the first year. Null if nothing has a date.
+  // Each plate a disc cut like a tree trunk: orchids with no date
+  // (species, natural hybrids) packed in the middle, then a ring per year
+  // out to the newest. A year's ring is as wide as its busiest plate needs,
+  // and the same on every plate, so a year lines up through the stack.
+  // Around a ring, orchids sit at their place in the band's order, so
+  // parents and children face the same way. Null if nothing has a date.
   private byDate(bands: number[][]): Plate[] | null {
     const years = this.g!.years;
     let first = Infinity;
@@ -304,66 +315,116 @@ export class TreeCanvas3D {
     if (first === Infinity) return null;
     const span = last - first + 1;
 
-    // The most orchids one plate has in one year, and with no date.
-    let busiest = 1;
+    // The most orchids one plate has in each year, and with no date.
+    const most = new Int32Array(span);
     let undatedMost = 0;
     for (const band of bands) {
-      const per = new Map<number, number>();
+      const per = new Int32Array(span);
       let undated = 0;
       for (const i of band) {
         const y = years[i];
         if (y === null) undated++;
-        else per.set(y, (per.get(y) ?? 0) + 1);
+        else per[y - first]++;
       }
-      for (const c of Array.from(per.values())) busiest = Math.max(busiest, c);
+      for (let t = 0; t < span; t++) most[t] = Math.max(most[t], per[t]);
       undatedMost = Math.max(undatedMost, undated);
     }
-    // Columns per year so a plate comes out roughly square.
-    const perYear = Math.max(1, Math.round(Math.sqrt(busiest / span)));
-    const rows = Math.max(1, Math.ceil(busiest / perYear));
-    const undated = undatedMost ? Math.ceil(undatedMost / rows) : 0;
-    const start = undated ? undated + UNDATED_GAP : 0;
-    const columns = start + span * perYear;
-    this.time = { first, last, perYear, undated, columns, rows };
 
-    const plateWidth = columns * SPACING;
-    const gap = Math.max(60, Math.max(columns, rows) * SPACING * 0.18);
-    const u = (col: number) => (col - (columns - 1) / 2) * SPACING;
-    const v = (row: number) => (row - (rows - 1) / 2) * SPACING;
+    // Each year's rings of dots: their radii and how many dots each holds.
+    const core = undatedMost
+      ? PACK * Math.sqrt(undatedMost) + SPACING
+      : SPACING;
+    const starts = new Float64Array(span + 1);
+    const rings: { r: number; cap: number }[][] = [];
+    let r = core;
+    for (let t = 0; t < span; t++) {
+      starts[t] = r;
+      const yr: { r: number; cap: number }[] = [];
+      for (let placed = 0; placed < most[t]; ) {
+        const at = r + SPACING / 2 + yr.length * SPACING;
+        const cap = Math.max(1, Math.floor((2 * Math.PI * at) / SPACING));
+        yr.push({ r: at, cap });
+        placed += cap;
+      }
+      rings.push(yr);
+      r += yr.length ? yr.length * SPACING : EMPTY_YEAR;
+    }
+    starts[span] = r;
+    this.time = { first, last, core, starts, outer: r };
+
+    const edge = r + SPACING;
+    // Plates far enough apart to see between them, the stack no taller
+    // than about one and a half discs across.
+    const gap = Math.max(
+      60,
+      Math.min(0.42, 1.5 / Math.max(1, bands.length - 1)) * edge * 2,
+    );
+    const at = (b: number, i: number, radius: number, angle: number) =>
+      this.put(i, b, radius * Math.cos(angle), radius * Math.sin(angle));
 
     return bands.map((band, generation) => {
       const b = this.bandAt(generation, bands.length, gap);
-      const filled = new Map<number, number>();
-      let noDate = 0;
+      // Each member's place in the band, 0 to 1: its angle.
+      const rank = new Map<number, number>();
+      band.forEach((i, k) => rank.set(i, k / Math.max(1, band.length)));
+      const byYear: number[][] = Array.from({ length: span }, () => []);
+      const undated: number[] = [];
       for (const i of band) {
         const y = years[i];
-        if (y === null) {
-          // Row by row across the undated block.
-          const k = noDate++;
-          this.put(i, b, u(k % undated), v(Math.floor(k / undated)));
-        } else {
-          const k = filled.get(y) ?? 0;
-          filled.set(y, k + 1);
-          const col = start + (y - first) * perYear + (k % perYear);
-          this.put(i, b, u(col), v(Math.floor(k / perYear)));
-        }
+        if (y === null) undated.push(i);
+        else byYear[y - first].push(i);
       }
-      return this.plate(
-        generation,
-        band,
-        b,
-        plateWidth / 2,
-        (rows * SPACING) / 2,
+      undated.forEach((i, k) =>
+        at(b, i, PACK * Math.sqrt(k + 0.5), k * GOLDEN),
       );
+      byYear.forEach((members, t) => {
+        // Shared out over the year's rings by room, so every ring spans
+        // the band's whole order; on each, the slot nearest an orchid's
+        // angle that's still free.
+        const yr = rings[t];
+        const on: number[][] = yr.map(() => []);
+        for (const i of members) {
+          let pick = 0;
+          for (let j = 1; j < yr.length; j++)
+            if (on[j].length / yr[j].cap < on[pick].length / yr[pick].cap) pick = j;
+          on[pick].push(i);
+        }
+        yr.forEach(({ r: radius, cap }, j) => {
+          const taken = new Uint8Array(cap);
+          for (const i of on[j]) {
+            let slot = Math.round(rank.get(i)! * cap) % cap;
+            while (taken[slot]) slot = (slot + 1) % cap;
+            taken[slot] = 1;
+            at(b, i, radius, (slot / cap) * 2 * Math.PI);
+          }
+        });
+      });
+      return this.disc(generation, band, b, edge);
     });
   }
 
-  // The centre of `year`'s columns along a plate, in world units.
-  private yearU(year: number) {
+  private disc(generation: number, members: number[], b: number, r: number): Plate {
+    return {
+      generation,
+      b,
+      count: members.length,
+      members,
+      corners: this.circle(b, r),
+      centre: this.place(b, 0, 0),
+    };
+  }
+
+  private circle(b: number, r: number) {
+    return Array.from({ length: ROUND }, (_, k) => {
+      const a = (k / ROUND) * 2 * Math.PI;
+      return this.place(b, r * Math.cos(a), r * Math.sin(a));
+    });
+  }
+
+  // Where `year`'s ring starts, in world units from a plate's centre.
+  private yearR(year: number) {
     const t = this.time!;
-    const start = t.undated ? t.undated + UNDATED_GAP : 0;
-    const col = start + (year - t.first) * t.perYear + (t.perYear - 1) / 2;
-    return (col - (t.columns - 1) / 2) * SPACING;
+    return t.starts[Math.max(0, Math.min(t.last - t.first + 1, year - t.first))];
   }
 
   // Year steps that keep tick labels apart: decades, or wider for long
@@ -372,6 +433,16 @@ export class TreeCanvas3D {
     const t = this.time!;
     const span = t.last - t.first;
     return span > 200 ? 50 : span > 100 ? 25 : 10;
+  }
+
+  // The decades (or wider steps) that get a ring, past the first year.
+  private ringYears() {
+    const t = this.time!;
+    const step = this.yearStep();
+    const out: number[] = [];
+    for (let y = Math.ceil((t.first + 1) / step) * step; y <= t.last; y += step)
+      out.push(y);
+    return out;
   }
 
   setTheme(theme: Theme) {
@@ -787,7 +858,9 @@ export class TreeCanvas3D {
       ctx.lineWidth = 1;
       ctx.strokeStyle = theme.fg;
       ctx.stroke();
-      if (this.time) this.yearLines(p);
+      // A tall stack's rings wait until it's still.
+      if (this.time && !(this.interacting && this.plates.length > 8))
+        this.yearLines(p);
       ctx.globalAlpha = 1;
       this.dots(p.members, lit, named);
     }
@@ -811,39 +884,57 @@ export class TreeCanvas3D {
     if (this.time) this.yearTicks();
   }
 
-  // Faint lines across a plate at each step of years, so a year lines up
-  // from plate to plate.
+  // Faint rings on a plate at the undated core and each decade, so a year
+  // lines up from plate to plate.
   private yearLines(p: Plate) {
     const t = this.time!;
     const { ctx } = this;
-    const hv = (t.rows * SPACING) / 2;
-    const step = this.yearStep();
-    ctx.globalAlpha = 0.12;
+    ctx.globalAlpha = 0.16;
     ctx.beginPath();
-    for (let y = Math.ceil(t.first / step) * step; y <= t.last; y += step) {
-      const u = this.yearU(y);
-      const a = this.projectPoint(this.place(p.b, u, -hv));
-      const c = this.projectPoint(this.place(p.b, u, hv));
-      if (a.d <= 0 || c.d <= 0) continue;
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(c.x, c.y);
+    for (const r of [t.core, ...this.ringYears().map((y) => this.yearR(y))]) {
+      const c = this.circle(p.b, r).map((q) => this.projectPoint(q));
+      if (c.some((q) => q.d <= 0)) continue;
+      c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      ctx.closePath();
     }
     ctx.stroke();
   }
 
-  // Years along the front edge of the last plate (the latest generation),
-  // and "No date" by the undated block.
+  // Years along one radius of the last plate (the latest generation): the
+  // one that's longest on screen, so the rings are furthest apart.
   private yearTicks() {
     const t = this.time!;
     const p = this.plates[this.plates.length - 1];
-    if (!p) return;
+    const q = this.plates[0];
+    if (!p || !q) return;
     const { ctx, w, h } = this;
-    const hv = (t.rows * SPACING) / 2;
-    // The edge nearer the camera, and a point a little beyond it.
-    const near = [hv, -hv]
-      .map((v) => ({ v, d: this.projectPoint(this.place(p.b, 0, v)).d }))
-      .sort((a, b) => a.d - b.d)[0].v;
-    const out = near + Math.sign(near) * SPACING * 2.5;
+    const c = this.projectPoint(p.centre);
+    const c0 = this.projectPoint(q.centre);
+    let sx = c.x - c0.x;
+    let sy = c.y - c0.y;
+    const sl = Math.hypot(sx, sy) || 1;
+    sx /= sl;
+    sy /= sl;
+    let best = 0;
+    let bestScore = -Infinity;
+    for (let k = 0; k < 32; k++) {
+      const a = (k / 32) * 2 * Math.PI;
+      const e = this.projectPoint(
+        this.place(p.b, t.outer * Math.cos(a), t.outer * Math.sin(a)),
+      );
+      if (e.d <= 0) continue;
+      const dx = e.x - c.x;
+      const dy = e.y - c.y;
+      const len = Math.hypot(dx, dy);
+      // Longest first; then away from the other plates, then rightward,
+      // clear of the plate names on the left.
+      const score =
+        len * (1 + 0.15 * ((dx * sx + dy * sy) / (len || 1)) + 0.1 * (dx / (len || 1)));
+      if (score > bestScore) {
+        bestScore = score;
+        best = a;
+      }
+    }
 
     ctx.font = `12px ${this.fontFamily}`;
     ctx.textAlign = 'center';
@@ -851,42 +942,27 @@ export class TreeCanvas3D {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3;
     const taken: number[][] = [];
-    const label = (text: string, u: number, tick: boolean) => {
-      const a = this.projectPoint(this.place(p.b, u, near));
-      const c = this.projectPoint(this.place(p.b, u, out));
-      if (a.d <= 0 || c.d <= 0) return;
-      if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) return;
+    const label = (text: string, r: number) => {
+      const s = this.projectPoint(
+        this.place(p.b, r * Math.cos(best), r * Math.sin(best)),
+      );
+      if (s.d <= 0 || s.x < 0 || s.x > w || s.y < 0 || s.y > h) return;
       const tw = ctx.measureText(text).width / 2 + 3;
-      if (taken.some(([x, y]) => Math.abs(x - c.x) < tw + 18 && Math.abs(y - c.y) < 14))
-        return;
       if (
+        taken.some(([x, y]) => Math.abs(x - s.x) < tw * 2 + 6 && Math.abs(y - s.y) < 14) ||
         this.nameBoxes.some(
-          (b) => b.x0 < c.x + tw && c.x - tw < b.x1 && b.y0 < c.y + 8 && c.y - 8 < b.y1,
+          (b) => b.x0 < s.x + tw && s.x - tw < b.x1 && b.y0 < s.y + 8 && s.y - 8 < b.y1,
         )
       )
         return;
-      taken.push([c.x, c.y]);
-      if (tick) {
-        ctx.globalAlpha = 0.4;
-        ctx.strokeStyle = this.theme.fg;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(a.x + (c.x - a.x) * 0.45, a.y + (c.y - a.y) * 0.45);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 3;
-      }
+      taken.push([s.x, s.y]);
       ctx.strokeStyle = this.theme.bg;
       ctx.fillStyle = this.theme.fg;
-      ctx.strokeText(text, c.x, c.y);
-      ctx.fillText(text, c.x, c.y);
+      ctx.strokeText(text, s.x, s.y);
+      ctx.fillText(text, s.x, s.y);
     };
-    if (t.undated)
-      label('No date', ((t.undated - 1) / 2 - (t.columns - 1) / 2) * SPACING, false);
-    const step = this.yearStep();
-    for (let y = Math.ceil(t.first / step) * step; y <= t.last; y += step)
-      label(String(y), this.yearU(y), true);
+    // Newest first, so the outer rings, where most orchids are, win.
+    for (const y of this.ringYears().reverse()) label(String(y), this.yearR(y));
   }
 
   // Dots, one path per kind; those outside the lineage faded. Big enough
