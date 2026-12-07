@@ -68,8 +68,17 @@ const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
 // How orchids are placed: by generation, each a plate, in a square grid
 // or in rings by the year they were registered, like the rings of a tree;
-// or by year alone, down a timeline, whatever their generation.
-export type Arrangement = 'grid' | 'date' | 'timeline';
+// or by year alone, down a timeline, whatever their generation; or in
+// strata of a few years each, down the stack, each stratum a disc with a
+// ring for each generation.
+export type Arrangement = 'grid' | 'date' | 'timeline' | 'strata';
+
+// Strata are this many years thick: the fewest that makes no more than
+// MAX_STRATA of them.
+const STRATA_YEARS = [1, 2, 5, 10, 20, 25, 50, 100];
+const MAX_STRATA = 16;
+// A generation's ring is drawn from when it has this many pixels of room.
+const GEN_FADE = [6, 24];
 
 // Along the timeline: the undated disc sits this many years before the
 // first, orchids are drawn in blocks of this many years, nearest last,
@@ -110,6 +119,15 @@ type TimeRings = {
   last: number;
   // Radius of the undated core, and where each year's ring starts (one
   // more entry for the outer edge), the same on every plate.
+  core: number;
+  starts: Float64Array;
+  outer: number;
+};
+
+// Strata's generation rings: the species core's radius, and where each
+// later generation's ring starts (one more entry for the outer edge),
+// the same on every stratum.
+type GenRings = {
   core: number;
   starts: Float64Array;
   outer: number;
@@ -156,6 +174,7 @@ export class TreeCanvas3D {
   private plates: Plate[] = [];
   private arrangement: Arrangement;
   private time: TimeRings | null = null;
+  private gens: GenRings | null = null;
   // A timeline's axis: where a year sits on it, and how far its widest
   // year reaches from it, in world units.
   private axis: {
@@ -252,7 +271,7 @@ export class TreeCanvas3D {
     this.g = g;
     this.orientation = orientation;
     this.layOut(bands);
-    if (this.flat && !this.time) this.setFlat(false, false);
+    if (this.flat && !this.canFlatten) this.setFlat(false, false);
     const view = this.flat ? this.topView() : this.sideView();
     this.yaw = view.yaw;
     this.pitch = view.pitch;
@@ -274,19 +293,26 @@ export class TreeCanvas3D {
     this.ss = new Float32Array(n);
 
     this.time = null;
+    this.gens = null;
     this.axis = null;
     this.plates =
       this.arrangement === 'date'
         ? (this.byDate(bands) ?? this.inGrids(bands))
         : this.arrangement === 'timeline'
           ? (this.byYear(bands) ?? this.inGrids(bands))
-          : this.inGrids(bands);
+          : this.arrangement === 'strata'
+            ? (this.byStrata(bands) ?? this.inGrids(bands))
+            : this.inGrids(bands);
 
     let r = 1;
     for (let i = 0; i < n; i++)
       r = Math.max(r, Math.hypot(this.wx[i], this.wy[i], this.wz[i]));
     this.radius = r;
-    this.reach = Math.max(0, ...this.plates.map((p) => Math.abs(p.b)));
+    // Plates, and orchids between them, as far as either goes.
+    const along = this.orientation === 'vertical' ? this.wy : this.wx;
+    let reach = Math.max(0, ...this.plates.map((p) => Math.abs(p.b)));
+    for (let i = 0; i < n; i++) reach = Math.max(reach, Math.abs(along[i]));
+    this.reach = reach;
     this.ride = 0;
     // Far enough for a gentle perspective.
     this.baseDist = r * 2.6;
@@ -642,6 +668,122 @@ export class TreeCanvas3D {
     return plates;
   }
 
+  // Time down the stack in strata a few years thick, oldest at the top
+  // (vertical) or the left (horizontal), each orchid at its own year within
+  // its stratum; orchids with no date (species, natural hybrids) make a
+  // stratum before the first. Each stratum a disc whose rings are the
+  // generations: species in the middle, each later generation a ring
+  // further out, as wide as the generation is big, so seen from straight
+  // above no two orchids share a place. Around a ring, orchids sit at their
+  // place in the band's order, so parents and children face the same way.
+  // Null if nothing has a date.
+  private byStrata(bands: number[][]): Plate[] | null {
+    const years = this.g!.years;
+    let first = Infinity;
+    let last = -Infinity;
+    for (const y of years) {
+      if (y === null) continue;
+      first = Math.min(first, y);
+      last = Math.max(last, y);
+    }
+    if (first === Infinity) return null;
+    const size =
+      STRATA_YEARS.find(
+        (s) => Math.floor(last / s) - Math.floor(first / s) + 1 <= MAX_STRATA,
+      ) ?? STRATA_YEARS[STRATA_YEARS.length - 1];
+    const start = Math.floor(first / size) * size;
+    const end = (Math.floor(last / size) + 1) * size;
+
+    // Each generation's rings of dots: radii and how many each holds.
+    const core = bands[0]?.length
+      ? PACK * Math.sqrt(bands[0].length) + SPACING
+      : SPACING;
+    const starts = new Float64Array(bands.length + 1);
+    const rings: { r: number; cap: number }[][] = [[]];
+    let r = core;
+    starts[0] = 0;
+    for (let k = 1; k < bands.length; k++) {
+      starts[k] = r;
+      const gr: { r: number; cap: number }[] = [];
+      for (let placed = 0; placed < bands[k].length; ) {
+        const at = r + SPACING / 2 + gr.length * SPACING;
+        const cap = Math.max(1, Math.floor((2 * Math.PI * at) / SPACING));
+        gr.push({ r: at, cap });
+        placed += cap;
+      }
+      rings.push(gr);
+      r += gr.length ? gr.length * SPACING : EMPTY_YEAR;
+    }
+    starts[bands.length] = r;
+    this.gens = { core, starts, outer: r };
+    const edge = r + SPACING;
+
+    // Along the stack: a stratum's worth of room for the undated, then a
+    // step a year, the stack about one and a half discs tall.
+    let hasUndated = false;
+    for (const band of bands)
+      for (const i of band) if (years[i] === null) hasUndated = true;
+    const offset = hasUndated ? size : 0;
+    const steps = end - start + offset;
+    const gap = Math.max(1, (1.5 * 2 * edge) / steps);
+    const bOf = (y: number | null) =>
+      this.bandAt(y === null ? 0 : y - start + offset, steps + 1, gap);
+
+    const undated: number[] = [];
+    const strata: number[][] = Array.from(
+      { length: (end - start) / size },
+      () => [],
+    );
+    let cored = 0;
+    bands.forEach((band, generation) => {
+      const fill = rings[generation].map(() => 0);
+      const taken = rings[generation].map(({ cap }) => new Uint8Array(cap));
+      band.forEach((i, k) => {
+        const y = years[i];
+        if (y === null) undated.push(i);
+        else strata[Math.floor((y - start) / size)].push(i);
+        const b = bOf(y);
+        if (generation === 0) {
+          const c = cored++;
+          const a = c * GOLDEN;
+          const radius = PACK * Math.sqrt(c + 0.5);
+          this.put(i, b, radius * Math.cos(a), radius * Math.sin(a));
+          return;
+        }
+        // To the ring with the most room left; on it, the free slot
+        // nearest the orchid's place in the band.
+        const gr = rings[generation];
+        let pick = 0;
+        for (let j = 1; j < gr.length; j++)
+          if (fill[j] / gr[j].cap < fill[pick] / gr[pick].cap) pick = j;
+        const { r: radius, cap } = gr[pick];
+        fill[pick]++;
+        const free = taken[pick];
+        let slot = Math.round((k / Math.max(1, band.length)) * cap) % cap;
+        while (free[slot]) slot = (slot + 1) % cap;
+        free[slot] = 1;
+        const a = (slot / cap) * 2 * Math.PI;
+        this.put(i, b, radius * Math.cos(a), radius * Math.sin(a));
+      });
+    });
+
+    const plates: Plate[] = [];
+    if (undated.length)
+      plates.push({
+        ...this.disc(0, undated, bOf(null), edge),
+        label: 'No date',
+      });
+    strata.forEach((members, k) => {
+      if (!members.length) return;
+      const y0 = start + k * size;
+      plates.push({
+        ...this.disc(0, members, bOf(y0), edge),
+        label: size === 1 ? String(y0) : `${y0}–${y0 + size - 1}`,
+      });
+    });
+    return plates;
+  }
+
   private disc(
     generation: number,
     members: number[],
@@ -785,14 +927,14 @@ export class TreeCanvas3D {
   }
 
   get canFlatten() {
-    return !!this.time;
+    return !!(this.time || this.gens);
   }
 
   // Turns to look straight down the stack, every generation collapsed
   // into one disc of rings, or back to the stack.
   setFlat(on: boolean, animate = true) {
     // Before a graph, only noted: setGraph starts from the top then.
-    if (on && this.g && !this.time) return;
+    if (on && this.g && !this.canFlatten) return;
     this.flat = on;
     this.cb.onFlat?.(on);
     if (!this.g || !this.w) {
@@ -1214,7 +1356,7 @@ export class TreeCanvas3D {
           ctx.lineWidth = 1;
           ctx.strokeStyle = theme.fg;
           ctx.stroke();
-          this.yearLines(p);
+          this.ringLines(p);
           ringsDrawn = true;
         }
         ctx.globalAlpha = 1;
@@ -1235,8 +1377,11 @@ export class TreeCanvas3D {
       ctx.strokeStyle = theme.fg;
       ctx.stroke();
       // A tall stack's rings wait until it's still.
-      if (this.time && !(this.interacting && this.plates.length > 8))
-        this.yearLines(p);
+      if (
+        (this.time || this.gens) &&
+        !(this.interacting && this.plates.length > 8)
+      )
+        this.ringLines(p);
       ctx.globalAlpha = 1;
       this.dots(p.members, lit, named);
     }
@@ -1262,7 +1407,70 @@ export class TreeCanvas3D {
     if (this.flat || this.ortho > 0) this.nameBoxes.length = 0;
     else this.plateNames(order.map((o) => o.p));
     if (this.time) this.yearTicks();
+    if (this.gens) this.genTicks();
     if (this.axis) this.axisTicks(false);
+  }
+
+  private ringLines(p: Plate) {
+    if (this.time) this.yearLines(p);
+    else if (this.gens) this.genLines(p);
+  }
+
+  // Pixels per world unit across a plate, at its widest on screen.
+  private plateScale(p: Plate, outer: number) {
+    const c = this.projectPoint(p.centre);
+    const ex = this.projectPoint(this.place(p.b, outer, 0));
+    const ey = this.projectPoint(this.place(p.b, 0, outer));
+    return (
+      Math.max(
+        Math.hypot(ex.x - c.x, ex.y - c.y),
+        Math.hypot(ey.x - c.x, ey.y - c.y),
+      ) / outer
+    );
+  }
+
+  // A stratum's generation rings, each fading in as it gets room on screen.
+  private genLines(p: Plate) {
+    const t = this.gens!;
+    const { ctx } = this;
+    if (this.projectPoint(p.centre).d <= 0) return;
+    const px = this.plateScale(p, t.outer);
+    const n = t.starts.length - 1;
+    const at = (k: number) => (k <= 0 ? 0 : k >= n ? t.outer : t.starts[k]);
+    const paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    for (let k = 1; k < n; k++) {
+      const r = t.starts[k];
+      const room = Math.min(r - at(k - 1), at(k + 1) - r) * px;
+      const s = Math.min(
+        4,
+        Math.floor(((room - GEN_FADE[0]) / (GEN_FADE[1] - GEN_FADE[0])) * 4),
+      );
+      if (s <= 0) continue;
+      const points = Math.max(24, Math.min(ROUND, Math.round((r * px) / 4)));
+      const q = this.circle(p.b, r, points).map((v) => this.projectPoint(v));
+      if (q.some((v) => v.d <= 0)) continue;
+      const path = paths[s - 1];
+      q.forEach((v, j) => (j ? path.lineTo(v.x, v.y) : path.moveTo(v.x, v.y)));
+      path.closePath();
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = this.theme.fg;
+    paths.forEach((path, s) => {
+      ctx.globalAlpha = (MAJOR_ALPHA * (s + 1)) / 4;
+      ctx.stroke(path);
+    });
+  }
+
+  // Generations along one radius of the newest stratum, in the middle of
+  // each ring.
+  private genTicks() {
+    const t = this.gens!;
+    const n = t.starts.length - 1;
+    const labels: [string, number][] = [];
+    for (let k = n - 1; k >= 1; k--)
+      labels.push([ordinal(k), (t.starts[k] + t.starts[k + 1]) / 2]);
+    labels.push(['Species', 0]);
+    this.radiusLabels(t.outer, labels);
   }
 
   // Rings on a plate: every fifth year darker, every year between faint,
@@ -1324,10 +1532,21 @@ export class TreeCanvas3D {
     });
   }
 
-  // Years along one radius of the last plate (the latest generation): the
-  // one that's longest on screen, so the rings are furthest apart.
+  // The five-year rings' years on the last plate (the latest generation),
+  // newest first, so the outer rings, where most orchids are, win.
   private yearTicks() {
-    const t = this.time!;
+    this.radiusLabels(
+      this.time!.outer,
+      this.ringYears()
+        .reverse()
+        .map((y) => [String(y), this.yearR(y)]),
+    );
+  }
+
+  // Labels at radii along one radius of the last plate: the radius that's
+  // longest on screen, so its rings are furthest apart. Where two would
+  // overlap, the first wins.
+  private radiusLabels(outer: number, labels: [string, number][]) {
     const p = this.plates[this.plates.length - 1];
     const q = this.plates[0];
     if (!p || !q) return;
@@ -1344,7 +1563,7 @@ export class TreeCanvas3D {
     for (let k = 0; k < 32; k++) {
       const a = (k / 32) * 2 * Math.PI;
       const e = this.projectPoint(
-        this.place(p.b, t.outer * Math.cos(a), t.outer * Math.sin(a)),
+        this.place(p.b, outer * Math.cos(a), outer * Math.sin(a)),
       );
       if (e.d <= 0) continue;
       const dx = e.x - c.x;
@@ -1394,8 +1613,7 @@ export class TreeCanvas3D {
       ctx.strokeText(text, s.x, s.y);
       ctx.fillText(text, s.x, s.y);
     };
-    // Newest first, so the outer rings, where most orchids are, win.
-    for (const y of this.ringYears().reverse()) label(String(y), this.yearR(y));
+    for (const [text, r] of labels) label(text, r);
   }
 
   // A timeline's year ticks: straight lines across the trunk through its

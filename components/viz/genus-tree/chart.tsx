@@ -56,9 +56,9 @@ const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
   },
 ];
 
-type View = '3d' | '3d-year' | 'timeline' | 'family';
+type View = '3d' | '3d-year' | 'strata' | 'timeline' | 'family';
 
-const VIEW_NAMES: View[] = ['3d', '3d-year', 'timeline', 'family'];
+const VIEW_NAMES: View[] = ['3d', '3d-year', 'strata', 'timeline', 'family'];
 
 const VIEWS: { value: View; label: string; title: string }[] = [
   {
@@ -71,6 +71,12 @@ const VIEWS: { value: View; label: string; title: string }[] = [
     label: '3D by year',
     title:
       'Stacked plates cut like a tree trunk: the oldest orchids in the middle, a ring for each year out to the newest',
+  },
+  {
+    value: 'strata',
+    label: 'Strata',
+    title:
+      'Time down the stack in strata, oldest first; on each, a ring for each generation, species in the middle',
   },
   {
     value: 'timeline',
@@ -236,12 +242,15 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             callbacks,
             view === '3d-year'
               ? 'date'
-              : view === 'timeline'
-                ? 'timeline'
-                : 'grid',
+              : view === 'strata'
+                ? 'strata'
+                : view === 'timeline'
+                  ? 'timeline'
+                  : 'grid',
           );
     // The top view lasts until it's turned off, across views and visits.
-    if (view === '3d-year' && flatRef.current) next.setFlat(true, false);
+    if ((view === '3d-year' || view === 'strata') && flatRef.current)
+      next.setFlat(true, false);
     setTree(next);
     setHovered(null);
     return () => next.destroy();
@@ -278,6 +287,10 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     if (!restored.current) return;
     setParam(PARAMS.orchid, selected === null ? null : graph.ids[selected]);
   }, [selected, graph]);
+
+  // What the stack is made of, for the help and the top-view button.
+  const [layer, layers] =
+    view === 'strata' ? ['stratum', 'strata'] : ['generation', 'generations'];
 
   const toggleFlat = () => {
     tree?.setFlat(!flat);
@@ -367,12 +380,14 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               }, drawn hollow.`}
             {view === '3d-year' &&
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
+            {view === 'strata' &&
+              ' Here time runs down the stack in strata of a span of years each (a decade, or more or less as the genus’s history needs), oldest at the top (or left), each orchid at the year it was registered; species and others with no date make the first. On each stratum the rings are generations: species in the middle, each generation a ring further out.'}
             {view === 'timeline' &&
               ' Here generations are mixed: each orchid sits at the year it was registered, oldest at the top (or left), each year a ring as wide as it is busy; species and others with no date come first.'}
             {view === 'family'
               ? ' Drag to move it, scroll or pinch to zoom.'
-              : view === '3d-year'
-                ? ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every generation in one disc, and back.'
+              : view === '3d-year' || view === 'strata'
+                ? ` Drag across the stack to spin it and along it to move through the ${layers}, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every ${layer} in one disc, and back.`
                 : ' Drag across the stack to spin it and along it to move through the generations, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom.'}
           </>
         )}
@@ -451,19 +466,19 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           >
             <Maximize />
           </Button>
-          {view === '3d-year' && (
+          {(view === '3d-year' || view === 'strata') && (
             <Button
               variant='outline'
               size='icon'
               aria-label={
                 flat
-                  ? 'Spread the generations apart'
-                  : 'Look straight down, every generation in one disc'
+                  ? `Spread the ${layers} apart`
+                  : `Look straight down, every ${layer} in one disc`
               }
               title={
                 flat
-                  ? 'Spread the generations apart'
-                  : 'Look straight down, every generation in one disc'
+                  ? `Spread the ${layers} apart`
+                  : `Look straight down, every ${layer} in one disc`
               }
               aria-pressed={flat}
               onClick={toggleFlat}
