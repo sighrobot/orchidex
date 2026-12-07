@@ -13,17 +13,25 @@ export default function Find({
   names,
   italic,
   placeholder,
+  picked,
   onPick,
 }: {
   names: string[];
   italic: (i: number) => boolean;
   placeholder: string;
+  // The orchid picked, here or elsewhere: its name fills the field.
+  picked: number | null;
   onPick: (i: number) => void;
 }) {
   const [query, setQuery] = React.useState('');
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   const listId = React.useId();
+
+  React.useEffect(() => {
+    setQuery(picked === null ? '' : (names[picked] ?? ''));
+    setOpen(false);
+  }, [picked, names]);
 
   const lower = React.useMemo(() => names.map((n) => n.toLowerCase()), [names]);
   const results = React.useMemo(() => {

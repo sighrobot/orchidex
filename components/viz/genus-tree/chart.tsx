@@ -217,7 +217,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const callbacks = {
-      onSelect: (i: number | null) => setSelected(i),
+      onSelect: (i: number | null) => select.current(i),
       onHover: (i: number | null, x: number, y: number) =>
         setHovered(i === null ? null : { i, x, y }),
       onFlat: setFlat,
@@ -253,10 +253,16 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     if (tree instanceof TreeCanvas3D) tree.setFlat(!flat);
   };
 
+  // Picking an orchid, in the tree or the search, lights its lineage,
+  // frames it and names it in the search.
   const find = (i: number) => {
     setSelected(i);
+    // The view moves: a name shown under the pointer would be left behind.
+    setHovered(null);
     tree?.frameNodes(lineage(graph, i).nodes);
   };
+  const select = React.useRef<(i: number | null) => void>(() => {});
+  select.current = (i) => (i === null ? setSelected(null) : find(i));
 
   const clear = () => setSelected(null);
 
@@ -283,6 +289,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             names={graph.epithets}
             italic={isItalic}
             placeholder={`Find an orchid in ${genus}`}
+            picked={selected}
             onPick={find}
           />
         }
