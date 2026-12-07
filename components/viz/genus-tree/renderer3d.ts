@@ -28,7 +28,7 @@ type Callbacks = {
 
 // Spacing of dots on a plate, and their size, in world units.
 const SPACING = 10;
-const DOT = 6;
+const DOT = 7.5;
 const FADED = 0.1;
 const PADDING = 24;
 const CLICK_SLOP = 4;
@@ -63,8 +63,13 @@ export type Arrangement = 'grid' | 'date';
 const ROUND = 72;
 // A darker ring every this many years; a faint one every year between.
 const MAJOR = 5;
-// Rings closer than this many pixels to the last one drawn are left out.
-const MIN_RING_PX = 3;
+// Rings fade in as you come closer: a year's ring from when it has the
+// first number of pixels of room to the next to when it has the second,
+// a five-year ring likewise from the next five-year ring.
+const MINOR_FADE = [7, 18];
+const MAJOR_FADE = [10, 36];
+const MINOR_ALPHA = 0.07;
+const MAJOR_ALPHA = 0.17;
 // An empty year still widens the rings this much, so time keeps going.
 const EMPTY_YEAR = SPACING * 0.3;
 // Sunflower packing: a dot every SPACING or so.
@@ -877,7 +882,7 @@ export class TreeCanvas3D {
 
     // The lineage over everything.
     if (lit) {
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 1.25;
       ctx.strokeStyle = SEED_COLOR;
       ctx.stroke(edgePath((e) => !!lit.edges[e] && !!g.edgeSeed[e], 1));
       ctx.strokeStyle = POLLEN_COLOR;
@@ -894,9 +899,9 @@ export class TreeCanvas3D {
     if (this.time) this.yearTicks();
   }
 
-  // Rings on a plate: the undated core's edge and every fifth year
-  // darker, every year between faint, so a year lines up from plate to
-  // plate. Rings too close together on screen to tell apart are skipped.
+  // Rings on a plate: every fifth year darker, every year between faint,
+  // so a year lines up from plate to plate. They fade in as the rings
+  // spread apart on screen, so from afar the plates stay clear.
   private yearLines(p: Plate) {
     const t = this.time!;
     const { ctx } = this;
@@ -911,8 +916,11 @@ export class TreeCanvas3D {
         Math.hypot(ey.x - c.x, ey.y - c.y),
       ) / t.outer;
     const span = t.last - t.first + 1;
-    const major = new Path2D();
-    const minor = new Path2D();
+    const at = (k: number) =>
+      k <= 0 ? t.core : k >= span ? t.outer : t.starts[k];
+    // Paths by how far faded in, in a few steps, so each strokes once.
+    const steps = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    const majors = steps.map(() => new Path2D());
     const ring = (path: Path2D, r: number) => {
       const points = Math.max(24, Math.min(ROUND, Math.round((r * px) / 4)));
       const q = this.circle(p.b, r, points).map((v) => this.projectPoint(v));
@@ -920,26 +928,34 @@ export class TreeCanvas3D {
       q.forEach((v, k) => (k ? path.lineTo(v.x, v.y) : path.moveTo(v.x, v.y)));
       path.closePath();
     };
-    ring(major, t.core);
-    let last = t.core;
+    // How far in a ring has faded, from its room on screen: none below
+    // `lo` pixels, all of it at `hi`.
+    const step = (room: number, lo: number, hi: number) =>
+      Math.min(4, Math.floor(((room * px - lo) / (hi - lo)) * 4));
     for (let k = 1; k < span; k++) {
       const year = t.first + k;
       const r = t.starts[k];
-      const isMajor = year % MAJOR === 0;
-      // A major ring always shows unless it would touch the last; a minor
-      // one only with room on both sides.
-      const next = k + 1 < span ? t.starts[k + 1] : t.outer;
-      if ((r - last) * px < MIN_RING_PX) continue;
-      if (!isMajor && (next - r) * px < MIN_RING_PX) continue;
-      ring(isMajor ? major : minor, r);
-      last = r;
+      if (year % MAJOR === 0) {
+        // Room to the five-year rings either side.
+        const room = Math.min(r - at(k - MAJOR), at(k + MAJOR) - r);
+        const s = step(room, MAJOR_FADE[0], MAJOR_FADE[1]);
+        if (s > 0) ring(majors[s - 1], r);
+      } else {
+        const room = Math.min(r - at(k - 1), at(k + 1) - r);
+        const s = step(room, MINOR_FADE[0], MINOR_FADE[1]);
+        if (s > 0) ring(steps[s - 1], r);
+      }
     }
     ctx.lineWidth = 1;
     ctx.strokeStyle = this.theme.fg;
-    ctx.globalAlpha = 0.07;
-    ctx.stroke(minor);
-    ctx.globalAlpha = 0.2;
-    ctx.stroke(major);
+    steps.forEach((path, s) => {
+      ctx.globalAlpha = (MINOR_ALPHA * (s + 1)) / 4;
+      ctx.stroke(path);
+    });
+    majors.forEach((path, s) => {
+      ctx.globalAlpha = (MAJOR_ALPHA * (s + 1)) / 4;
+      ctx.stroke(path);
+    });
   }
 
   // Years along one radius of the last plate (the latest generation): the
