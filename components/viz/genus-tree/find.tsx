@@ -8,9 +8,11 @@ import style from './style.module.scss';
 // Suggestions shown at once; type to narrow the rest.
 const MAX_RESULTS = 12;
 
-// A search of the tree's orchids by name: those starting with the text,
-// then those containing it. Picking one calls `onPick` with its index; the
-// clear button empties the field and calls `onClear`.
+// A search of names, the tree's orchids or its people: those starting with
+// the text, then those containing it. Picking one calls `onPick` with its
+// index; the clear button empties the field and calls `onClear`. With
+// `suggest`, an empty field lists the first names (put the likeliest
+// first); `detail` adds a note beside each, such as a count.
 export default function Find({
   names,
   italic,
@@ -18,6 +20,8 @@ export default function Find({
   picked,
   onPick,
   onClear,
+  suggest = false,
+  detail,
 }: {
   names: string[];
   italic: (i: number) => boolean;
@@ -26,6 +30,8 @@ export default function Find({
   picked: number | null;
   onPick: (i: number) => void;
   onClear: () => void;
+  suggest?: boolean;
+  detail?: (i: number) => string;
 }) {
   const [query, setQuery] = React.useState('');
   const [open, setOpen] = React.useState(false);
@@ -41,7 +47,10 @@ export default function Find({
   const lower = React.useMemo(() => names.map((n) => n.toLowerCase()), [names]);
   const results = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return [];
+    if (!q)
+      return suggest && picked === null
+        ? lower.slice(0, MAX_RESULTS).map((_, i) => i)
+        : [];
     const starts: number[] = [];
     const contains: number[] = [];
     for (let i = 0; i < lower.length; i++) {
@@ -53,7 +62,7 @@ export default function Find({
       }
     }
     return starts.concat(contains).slice(0, MAX_RESULTS);
-  }, [lower, query]);
+  }, [lower, query, suggest, picked]);
 
   const pick = (i: number) => {
     setQuery(names[i]);
@@ -137,6 +146,7 @@ export default function Find({
               onMouseEnter={() => setActive(n)}
             >
               {names[i]}
+              {detail && <span className={style.detail}>{detail(i)}</span>}
             </li>
           ))}
         </ul>

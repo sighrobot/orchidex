@@ -37,6 +37,8 @@ export type ColorKey = {
   italic?: boolean;
   // The names a grey swatch stands for.
   title?: string;
+  // A registrant's or originator's place in the graph's `people`.
+  person?: number;
 };
 
 export type Coloring = {
@@ -113,6 +115,7 @@ export function coloring(
     label: nameOf(c),
     color: series[k],
     italic: by === 'genus' && names[c] !== 'na',
+    person: by === 'genus' ? undefined : c,
   }));
   if (rest.length || unknown) {
     const noun = by === 'genus' ? ['genus', 'genera'] : ['other', 'others'];

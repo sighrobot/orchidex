@@ -239,6 +239,8 @@
   font-size: 14px;
 
   li {
+    display: flex;
+    gap: 8px;
     padding: 6px 8px;
     border-radius: 4px;
     cursor: pointer;
@@ -255,4 +257,82 @@
   height: 10px;
   border-radius: 50%;
   flex: none;
+}
+
+// A note beside a name in the search, such as a count.
+.detail {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 12px;
+  color: t.fg(0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+// The person picker, in the toolbar's second part.
+.personFind {
+  width: 280px;
+
+  @media (max-width: 520px) {
+    width: 100%;
+  }
+}
+
+// A person's name in the legend: a button that highlights their orchids.
+.legendPerson {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: t.fg(0.3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:hover,
+  &[aria-pressed='true'] {
+    color: t.fg();
+    text-decoration-color: currentColor;
+  }
+}
+
+.personName {
+  font-size: 17px;
+
+  a {
+    text-decoration: underline;
+    text-decoration-color: t.fg(0.3);
+    text-underline-offset: 3px;
+  }
+}
+
+// Registrant / Originator / Either.
+.roles {
+  display: inline-flex;
+  margin-top: 8px;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  overflow: hidden;
+
+  button {
+    padding: 3px 10px;
+    font-size: 12px;
+    color: t.fg(0.7);
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid t.fg(0.15);
+    }
+
+    &[aria-pressed='true'] {
+      background: t.fg(0.08);
+      color: t.fg();
+    }
+  }
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: t.fg(0.7);
+  cursor: pointer;
 }

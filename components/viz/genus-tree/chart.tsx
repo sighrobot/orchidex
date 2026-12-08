@@ -29,6 +29,7 @@ import { H2 } from 'components/layout';
 import GenusInput from 'components/genus-input';
 import Toolbar from 'components/toolbar/toolbar';
 import { makeHrefGrex } from 'components/link/grex';
+import { makeHrefPeople } from 'components/link/people';
 import { useResolvedTheme } from 'lib/hooks/useResolvedTheme';
 import { DARK_COLORS } from 'lib/theme';
 
@@ -40,7 +41,14 @@ import {
 } from 'lib/genusTree';
 import type { Grex, Kind } from 'lib/types';
 
-import { buildGraph, KINDS, lineage } from './graph';
+import {
+  buildGraph,
+  KINDS,
+  lineage,
+  personCounts,
+  personLineage,
+  type PersonRole,
+} from './graph';
 import { orderBands, type Orientation } from './layout';
 import { POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
 import {
@@ -92,7 +100,17 @@ const PARAMS = {
   orchid: 'id',
   flat: 'flat',
   color: 'color',
+  person: 'person',
+  role: 'role',
+  ancestors: 'anc',
 };
+
+// The person highlight's role switch.
+const ROLES: { role: PersonRole; label: string; verb: string }[] = [
+  { role: 'either', label: 'Either', verb: 'registered or originated' },
+  { role: 'registrant', label: 'Registrant', verb: 'registered' },
+  { role: 'originator', label: 'Originator', verb: 'originated' },
+];
 
 const fmt = new Intl.NumberFormat('en-US');
 const plural = (n: number, one: string, many: string) =>
@@ -191,10 +209,39 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setParam(PARAMS.color, value === colorDefault ? null : value);
   };
   const bands = React.useMemo(() => orderBands(graph), [graph]);
-  const lit = React.useMemo(
+  // A registrant's or originator's orchids lit, by name, so it lasts while
+  // the tree loads; the selected orchid's lineage, when there is one, is
+  // lit over it.
+  const [person, setPerson] = React.useState<string | null>(null);
+  const [role, setRole] = React.useState<PersonRole>('either');
+  const [withAncestors, setWithAncestors] = React.useState(false);
+  const personIndex = person === null ? -1 : graph.people.indexOf(person);
+  const personLit = React.useMemo(
+    () =>
+      personIndex < 0
+        ? null
+        : personLineage(graph, personIndex, role, withAncestors),
+    [graph, personIndex, role, withAncestors],
+  );
+  // The people in the tree in the role, most orchids first, for the picker.
+  const counts = React.useMemo(() => personCounts(graph, role), [graph, role]);
+  const peopleOrder = React.useMemo(
+    () =>
+      graph.people
+        .map((_, p) => p)
+        .filter((p) => counts[p] > 0)
+        .sort((a, b) => counts[b] - counts[a] || a - b),
+    [graph, counts],
+  );
+  const peopleNames = React.useMemo(
+    () => peopleOrder.map((p) => graph.people[p]),
+    [graph, peopleOrder],
+  );
+  const selectedLit = React.useMemo(
     () => (selected === null ? null : lineage(graph, selected)),
     [graph, selected],
   );
+  const lit = selectedLit ?? personLit;
 
   // The settings from the URL, once on arrival.
   React.useEffect(() => {
@@ -221,7 +268,33 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     }
     const c = params.get(PARAMS.color);
     if (c && c in COLOR_BY_LABELS) setColorPick(c as ColorBy);
+    const who = params.get(PARAMS.person);
+    if (who) setPerson(who);
+    const r = params.get(PARAMS.role);
+    if (r === 'registrant' || r === 'originator') setRole(r);
+    if (params.get(PARAMS.ancestors) === '1') setWithAncestors(true);
   }, []);
+
+  const changePerson = (name: string | null) => {
+    setPerson(name);
+    setParam(PARAMS.person, name);
+    if (name !== null) setSelected(null);
+    // The role and ancestors go with the person: a new one starts afresh.
+    if (name === null) {
+      setRole('either');
+      setParam(PARAMS.role, null);
+      setWithAncestors(false);
+      setParam(PARAMS.ancestors, null);
+    }
+  };
+  const changeRole = (value: PersonRole) => {
+    setRole(value);
+    setParam(PARAMS.role, value === 'either' ? null : value);
+  };
+  const changeAncestors = (value: boolean) => {
+    setWithAncestors(value);
+    setParam(PARAMS.ancestors, value ? '1' : null);
+  };
   // After reading it above, so the first render doesn't wipe it.
   React.useEffect(() => setParam(PARAMS.flat, flat ? '1' : null), [flat]);
 
@@ -275,6 +348,13 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   React.useEffect(() => {
     if (data) tree?.setGraph(graph, bands, orientation);
   }, [tree, data, graph, bands, orientation]);
+
+  // A person's orchids framed when they're picked or their highlight
+  // changes; not when a selection over them is cleared.
+  React.useEffect(() => {
+    if (data && personLit?.count) tree?.frameNodes(personLit.nodes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tree, data, personLit]);
 
   // The orchid in the URL, once the tree is laid out: selected and framed.
   // Until then the URL is left alone, so the link survives the load. Back
@@ -372,6 +452,23 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             onClear={clear}
           />
         }
+        secondary={
+          <div className={style.personFind}>
+            <Find
+              names={peopleNames}
+              italic={() => false}
+              placeholder='Highlight a registrant or originator'
+              picked={(() => {
+                const k = peopleOrder.indexOf(personIndex);
+                return k < 0 ? null : k;
+              })()}
+              onPick={(k) => changePerson(peopleNames[k])}
+              onClear={() => changePerson(null)}
+              suggest
+              detail={(k) => fmt.format(counts[peopleOrder[k]])}
+            />
+          </div>
+        }
       />
 
       {/* Only while the tree loads, or if it couldn't. */}
@@ -406,7 +503,24 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           {colors.key.map((k) => (
             <li key={k.label} title={k.title}>
               <span className={style.swatch} style={{ background: k.color }} />
-              {k.italic ? <i>{k.label}</i> : k.label}
+              {k.person !== undefined ? (
+                // A person's name highlights their orchids.
+                <button
+                  type='button'
+                  className={style.legendPerson}
+                  title={`Highlight ${k.label}'s orchids`}
+                  aria-pressed={k.person === personIndex}
+                  onClick={() =>
+                    changePerson(k.person === personIndex ? null : k.label)
+                  }
+                >
+                  {k.label}
+                </button>
+              ) : k.italic ? (
+                <i>{k.label}</i>
+              ) : (
+                k.label
+              )}
             </li>
           ))}
           <li>
@@ -424,7 +538,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       <div className={style.stage}>
         {/* The selected orchid's card, as in Orchidex's lists, with what
           the tree adds. */}
-        {selected !== null && lit && (
+        {selected !== null && selectedLit && (
           <div className={style.card} aria-live='polite'>
             <button
               type='button'
@@ -467,10 +581,77 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
                 const note = parentNote(graph, selected, seed);
                 return note && <span key={String(seed)}>{note} · </span>;
               })}
-              {plural(lit.ancestors, 'ancestor', 'ancestors')} and{' '}
-              {plural(lit.descendants, 'descendant', 'descendants')} in this
-              tree
+              {plural(selectedLit.ancestors, 'ancestor', 'ancestors')} and{' '}
+              {plural(selectedLit.descendants, 'descendant', 'descendants')} in
+              this tree
             </p>
+          </div>
+        )}
+
+        {/* The person highlighted, when no orchid is selected over them. */}
+        {selected === null && person !== null && (
+          <div className={style.card} aria-live='polite'>
+            <button
+              type='button'
+              className={style.cardClose}
+              aria-label='Clear highlight'
+              title='Clear highlight'
+              onClick={() => changePerson(null)}
+            >
+              <X size={16} />
+            </button>
+            <div className={style.personName}>
+              <Link
+                href={makeHrefPeople({ registrant_name: person }, 'registrant')}
+                prefetch={false}
+              >
+                {person}
+              </Link>
+            </div>
+            <p className={style.cardMeta}>
+              {!data
+                ? 'Loading…'
+                : personLit?.count
+                  ? `${plural(personLit.count, 'orchid', 'orchids')} ${
+                      ROLES.find((r) => r.role === role)!.verb
+                    } in this tree${
+                      personLit.years
+                        ? personLit.years[0] === personLit.years[1]
+                          ? `, ${personLit.years[0]}`
+                          : `, ${personLit.years[0]}–${personLit.years[1]}`
+                        : ''
+                    }`
+                  : `No orchids ${
+                      ROLES.find((r) => r.role === role)!.verb
+                    } in this tree`}
+            </p>
+            <div
+              className={style.roles}
+              role='group'
+              aria-label='Their orchids'
+            >
+              {ROLES.map((r) => (
+                <button
+                  key={r.role}
+                  type='button'
+                  aria-pressed={role === r.role}
+                  onClick={() => changeRole(r.role)}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <label className={style.check}>
+              <input
+                type='checkbox'
+                checked={withAncestors}
+                onChange={(e) => changeAncestors(e.target.checked)}
+              />
+              Show what they bred from
+              {withAncestors && personLit
+                ? ` (${plural(personLit.ancestors, 'ancestor', 'ancestors')})`
+                : ''}
+            </label>
           </div>
         )}
 

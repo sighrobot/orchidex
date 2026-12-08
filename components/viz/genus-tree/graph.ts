@@ -183,3 +183,80 @@ export function lineage(g: Graph, i: number) {
 }
 
 export type Lineage = ReturnType<typeof lineage>;
+
+// Whose orchids a person highlight takes: those they registered, those
+// they originated, or either.
+export type PersonRole = 'registrant' | 'originator' | 'either';
+
+const isTheirs = (g: Graph, i: number, person: number, role: PersonRole) =>
+  (role !== 'originator' && g.registrantOf[i] === person) ||
+  (role !== 'registrant' && g.originatorOf[i] === person);
+
+// How many orchids each person in `g.people` has in the tree, in `role`.
+export function personCounts(g: Graph, role: PersonRole) {
+  const counts = new Int32Array(g.people.length);
+  for (let i = 0; i < g.n; i++) {
+    const r = g.registrantOf[i];
+    const o = g.originatorOf[i];
+    if (role !== 'originator' && r >= 0) counts[r]++;
+    if (role !== 'registrant' && o >= 0 && !(role === 'either' && o === r))
+      counts[o]++;
+  }
+  return counts;
+}
+
+// A person's orchids lit like a lineage: the orchids and the links between
+// them, and with `ancestors`, everything they descend from too. `ancestors`
+// in the result counts those added; `descendants` is unused (0). Also the
+// orchids' years, for the person's card.
+export function personLineage(
+  g: Graph,
+  person: number,
+  role: PersonRole,
+  ancestors: boolean,
+) {
+  const nodes = new Uint8Array(g.n);
+  const edges = new Uint8Array(g.m);
+  let count = 0;
+  let first = Infinity;
+  let last = -Infinity;
+  const stack: number[] = [];
+  for (let i = 0; i < g.n; i++) {
+    if (!isTheirs(g, i, person, role)) continue;
+    nodes[i] = 1;
+    count++;
+    stack.push(i);
+    const y = g.years[i];
+    if (y !== null) {
+      first = Math.min(first, y);
+      last = Math.max(last, y);
+    }
+  }
+  let added = 0;
+  if (ancestors) {
+    while (stack.length) {
+      const v = stack.pop()!;
+      for (let k = g.parentStart[v]; k < g.parentStart[v + 1]; k++) {
+        const e = g.parentList[k];
+        edges[e] = 1;
+        const p = g.edgeParent[e];
+        if (!nodes[p]) {
+          nodes[p] = 1;
+          added++;
+          stack.push(p);
+        }
+      }
+    }
+  } else {
+    for (let e = 0; e < g.m; e++)
+      if (nodes[g.edgeParent[e]] && nodes[g.edgeChild[e]]) edges[e] = 1;
+  }
+  return {
+    nodes,
+    edges,
+    ancestors: added,
+    descendants: 0,
+    count,
+    years: count && first <= last ? ([first, last] as const) : null,
+  };
+}
