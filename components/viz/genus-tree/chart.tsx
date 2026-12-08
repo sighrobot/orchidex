@@ -3,8 +3,10 @@
 import React from 'react';
 import Link from 'next/link';
 import {
+  CalendarRange,
   Columns3,
   Disc3,
+  GitFork,
   Layers,
   Maximize,
   Minus,
@@ -33,12 +35,13 @@ import type { Kind } from 'lib/types';
 
 import { buildGraph, KINDS, lineage } from './graph';
 import { orderBands, type Orientation } from './layout';
-import { KIND_COLORS, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
+import { POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
 import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
 
-const LEGEND: { kind: Kind; label: string }[] = [
+// For the selected orchid's details.
+const KIND_NAMES: { kind: Kind; label: string }[] = [
   { kind: 'species', label: 'Species' },
   { kind: 'natural', label: 'Natural hybrid' },
   { kind: 'primary', label: 'Primary hybrid' },
@@ -59,20 +62,11 @@ const TURN: Record<Orientation, string> = {
 // What runs down the 3D stack; the other is rings on each disc.
 type Stack = 'generation' | 'year';
 
-const STACKS: { value: Stack; label: string; title: string }[] = [
-  {
-    value: 'generation',
-    label: 'By generation',
-    title:
-      'A disc for each generation, cut like a tree trunk: a ring for each year, the oldest in the middle',
-  },
-  {
-    value: 'year',
-    label: 'By year',
-    title:
-      'Time down the stack in strata, oldest first; on each, a ring for each generation, species in the middle',
-  },
-];
+// The stack button's name: what pressing it does.
+const RESTACK: Record<Stack, string> = {
+  generation: 'Years down the stack, in strata, and a ring for each generation',
+  year: 'Generations down the stack, and a ring for each year',
+};
 
 // The URL keeps the stack, orientation, top view and orchid, so a link
 // opens the tree as it was shared. Defaults are left out. `view` is only
@@ -120,35 +114,6 @@ function parentNote(
     return p ? `${role}: ${p[1]} ${p[2]}` : `${role} from another genus`;
   }
   return null;
-}
-
-function Segmented<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: T; label: string; title: string }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div role='radiogroup' aria-label={label} className={style.segmented}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type='button'
-          role='radio'
-          aria-checked={value === o.value}
-          title={o.title}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 // Every orchid in a genus once, each linked to its seed parent and pollen
@@ -322,9 +287,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const clear = () => setSelected(null);
 
   const isItalic = (i: number) => graph.kinds[i] <= 1;
-  const short = stats.hybrids - stats.complete;
   const kindLabel = (i: number) =>
-    LEGEND.find((l) => l.kind === KINDS[graph.kinds[i]])?.label ?? 'Hybrid';
+    KIND_NAMES.find((l) => l.kind === KINDS[graph.kinds[i]])?.label ?? 'Hybrid';
 
   return (
     <div className={style.genusTree}>
@@ -348,14 +312,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             onClear={clear}
           />
         }
-        secondary={
-          <Segmented<Stack>
-            label='Down the stack'
-            options={STACKS}
-            value={stack}
-            onChange={changeStack}
-          />
-        }
       />
 
       {/* Only while the tree loads, or if it couldn't. */}
@@ -369,15 +325,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
       <div className={style.bar}>
         <ul className={style.legend}>
-          {LEGEND.map(({ kind, label }) => (
-            <li key={kind}>
-              <span
-                className={style.swatch}
-                style={{ background: KIND_COLORS[kind] }}
-              />
-              {label}
-            </li>
-          ))}
           <li>
             <span className={style.line} style={{ background: SEED_COLOR }} />
             Seed parent
@@ -386,12 +333,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             <span className={style.line} style={{ background: POLLEN_COLOR }} />
             Pollen parent
           </li>
-          {short > 0 && (
-            <li>
-              <span className={style.hollow} />
-              Parent outside the genus or unknown
-            </li>
-          )}
         </ul>
 
         {/* The selected orchid: its name is in the search, the rest here. */}
@@ -482,6 +423,17 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             }
           >
             {orientation === 'vertical' ? <Columns3 /> : <Rows3 />}
+          </Button>
+          <Button
+            variant='outline'
+            size='icon'
+            aria-label={RESTACK[stack]}
+            title={RESTACK[stack]}
+            onClick={() =>
+              changeStack(stack === 'generation' ? 'year' : 'generation')
+            }
+          >
+            {stack === 'generation' ? <CalendarRange /> : <GitFork />}
           </Button>
           <Button
             variant='outline'
