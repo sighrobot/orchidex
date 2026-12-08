@@ -11,10 +11,11 @@ import {
 } from './draw';
 
 // The genus tree in perspective: plates of dots (a generation each, or a
-// stratum of years; see Arrangement), the plates stacked top to bottom (vertical) or front to back along the
-// width (horizontal), the links running between them. Drawn on a plain 2D
-// canvas: nodes are projected each frame, plates painted far to near so
-// nearer ones veil what's behind, and a large tree draws a sample of its
+// stratum of years; see Arrangement), the plates stacked top to bottom
+// (vertical) or front to back along the width (horizontal), the links
+// running between them. Drawn on a plain 2D canvas: nodes are projected
+// each frame, plates painted far to near so nearer ones tint what's
+// behind, every dot over them, and a large tree draws a sample of its
 // links while it moves, all of them once still.
 //
 // Drag across the stack to spin it on its axis and along it to ride up and
@@ -83,6 +84,8 @@ const GEN_FADE = [6, 24];
 
 // Lineage links over the rest: see-through enough to show what's behind.
 const LIT_EDGE_ALPHA = 0.6;
+// A plate's fill: enough to see it as a surface, not to hide much.
+const PLATE_ALPHA = 0.3;
 
 // Points around a disc's edge and a year ring.
 const ROUND = 72;
@@ -1259,7 +1262,8 @@ export class TreeCanvas3D {
     );
     ctx.stroke(base);
 
-    // Plates far to near, each veiling what's behind it, with its dots.
+    // Plates far to near, each tinting what's behind it; then every dot,
+    // far to near, over all of them, so none is hidden behind a plate.
     // Between arrangements, the plates being left fade out, without dots,
     // as the new ones fade in, and rings and names wait.
     const morph = this.morph;
@@ -1280,10 +1284,11 @@ export class TreeCanvas3D {
     const named: number[] = [];
     const plateFill = mixColor(theme.fg, theme.bg, 0.06);
     let ringsDrawn = false;
+    const dotted: Plate[] = [];
     for (const { p, a, old } of layers) {
       if (old && p.bare) continue;
       if (p.bare) {
-        this.dots(p.members, lit, named);
+        dotted.push(p);
         continue;
       }
       const c = p.corners.map((q) => this.projectPoint(q));
@@ -1303,12 +1308,12 @@ export class TreeCanvas3D {
           ringsDrawn = true;
         }
         ctx.globalAlpha = 1;
-        if (!old) this.dots(p.members, lit, named);
+        if (!old) dotted.push(p);
         continue;
       }
       // One fill: the background, tinted, over most of what's behind.
       ctx.fillStyle = plateFill;
-      ctx.globalAlpha = 0.57 * a;
+      ctx.globalAlpha = PLATE_ALPHA * a;
       ctx.fill();
       ctx.globalAlpha = 0.25 * a;
       ctx.lineWidth = 1;
@@ -1322,8 +1327,9 @@ export class TreeCanvas3D {
       )
         this.ringLines(p);
       ctx.globalAlpha = 1;
-      if (!old) this.dots(p.members, lit, named);
+      if (!old) dotted.push(p);
     }
+    for (const p of dotted) this.dots(p.members, lit, named);
 
     // The lineage over everything.
     if (lit) {
