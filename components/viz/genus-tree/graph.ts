@@ -44,13 +44,32 @@ export function buildGraph(
   edges: GenusTreeEdge[],
   foreignParents: GenusTreeForeign[] = [],
 ): Graph {
+  // Orchids with no link to another in the genus are left out: they'd sit
+  // alone, joined to nothing. The rest are numbered afresh.
+  const linked = edges.filter(
+    ([p, c]) =>
+      p !== c && p >= 0 && c >= 0 && p < nodes.length && c < nodes.length,
+  );
+  const renumber = new Int32Array(nodes.length).fill(-1);
+  for (const [p, c] of linked) renumber[p] = renumber[c] = 0;
+  const keptNodes: GenusTreeNode[] = [];
+  nodes.forEach((node, i) => {
+    if (renumber[i] < 0) return;
+    renumber[i] = keptNodes.length;
+    keptNodes.push(node);
+  });
+  nodes = keptNodes;
+  const kept = linked.map(
+    ([p, c, seed]) => [renumber[p], renumber[c], seed] as GenusTreeEdge,
+  );
+  foreignParents = foreignParents
+    .filter(([c]) => renumber[c] >= 0)
+    .map(([c, ...rest]) => [renumber[c], ...rest] as GenusTreeForeign);
+
   const n = nodes.length;
   const indexOf = new Map<string, number>();
   nodes.forEach(([id], i) => indexOf.set(id, i));
 
-  const kept = edges.filter(
-    ([p, c]) => p !== c && p >= 0 && c >= 0 && p < n && c < n,
-  );
   const m = kept.length;
   const edgeParent = new Int32Array(m);
   const edgeChild = new Int32Array(m);

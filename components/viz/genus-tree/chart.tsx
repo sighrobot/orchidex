@@ -329,7 +329,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     );
   }, [selected, graph]);
 
-  // What the stack is made of, for the help and the top-view button.
+  // What the stack is made of, for the top-view button.
   const [layer, layers] =
     stack === 'year' ? ['stratum', 'strata'] : ['generation', 'generations'];
 
@@ -350,7 +350,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const clear = () => setSelected(null);
 
-  const wild = graph.kinds.reduce((n, k) => n + (k <= 1 ? 1 : 0), 0);
   const isItalic = (i: number) => graph.kinds[i] <= 1;
   const short = stats.hybrids - stats.complete;
   const kindLabel = (i: number) =>
@@ -403,42 +402,14 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         }
       />
 
-      <p className={style.summary}>
-        {!data ? (
-          error ? (
-            error.message
-          ) : (
-            `Gathering ${plural(stats.hybrids, 'hybrid', 'hybrids')}…`
-          )
-        ) : (
-          <>
-            {plural(stats.hybrids, 'hybrid', 'hybrids')} over{' '}
-            {plural(Math.max(0, bands.length - 1), 'generation', 'generations')}
-            , bred from {fmt.format(wild)} species and natural hybrids.
-            {view === 'family'
-              ? ' Here one orchid’s ancestors make a family tree: the orchid at the bottom (or right), its seed parent and pollen parent beyond it, and theirs beyond them, so an orchid bred from more than once appears each time; point at one to outline everywhere it appears. A parent from another genus, or one the registry doesn’t identify, ends its branch in an outlined box. Click any orchid for its own tree.'
-              : ' Each orchid appears once. Click one to see only its ancestors and descendants, and the background to see them all again.'}
-            {short > 0 &&
-              view !== 'family' &&
-              ` ${plural(short, 'hybrid has', 'hybrids have')} a parent ${
-                stats.outside && stats.unresolved
-                  ? 'from another genus or unknown'
-                  : stats.outside
-                    ? 'from another genus'
-                    : 'we can’t identify'
-              }, drawn hollow.`}
-            {view === '3d' &&
-              stack === 'generation' &&
-              ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
-            {view === '3d' &&
-              stack === 'year' &&
-              ' Here time runs down the stack in strata of a span of years each (a decade, or more or less as the genus’s history needs), oldest at the top (or left), each orchid at the year it was registered; species and others with no date make the first. On each stratum the rings are generations: species in the middle, each generation a ring further out.'}
-            {view === 'family'
-              ? ' Drag to move it, scroll or pinch to zoom.'
-              : ` Drag across the stack to spin it and along it to move through the ${layers}, ⌘- or ctrl-drag (or two fingers) to tilt it, scroll to zoom; the disc button looks straight down the stack, every ${layer} in one disc, and back.`}
-          </>
-        )}
-      </p>
+      {/* Only while the tree loads, or if it couldn't. */}
+      {!data && (
+        <p className={style.summary}>
+          {error
+            ? error.message
+            : `Gathering ${plural(stats.hybrids, 'hybrid', 'hybrids')}…`}
+        </p>
+      )}
 
       <ul className={style.legend}>
         {LEGEND.map(({ kind, label }) => (
