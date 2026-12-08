@@ -91,6 +91,15 @@ const MAJOR = 5;
 const MINOR_FADE = [7, 18];
 const MAJOR_FADE = [10, 36];
 const MINOR_ALPHA = 0.07;
+// Ring labels: a year's or a generation's, small, along its ring, about
+// every LABEL_EVERY pixels round it, wherever the rings either side are
+// LABEL_ROOM pixels apart or more.
+const LABEL_EVERY = 360;
+const LABEL_ROOM = 22;
+const LABEL_ALPHA = 0.6;
+// Plates seen more edge on than this (narrowest across over widest) go
+// unlabelled: their rings bunch up.
+const LABEL_OPEN = 0.2;
 const MAJOR_ALPHA = 0.17;
 // An empty year still widens the rings this much, so time keeps going.
 const EMPTY_YEAR = SPACING * 0.3;
@@ -116,6 +125,9 @@ type GenRings = {
   starts: Float64Array;
   outer: number;
 };
+
+// A ring's label: its radius, and the room either side, in world units.
+type RingLabel = { text: string; r: number; room: number; major?: boolean };
 
 type Plate = {
   generation: number;
@@ -721,27 +733,6 @@ export class TreeCanvas3D {
       const a = (k / points) * 2 * Math.PI;
       return this.place(b, r * Math.cos(a), r * Math.sin(a));
     });
-  }
-
-  // Where `year`'s ring starts, in world units from a plate's centre.
-  private yearR(year: number) {
-    const t = this.time!;
-    return t.starts[
-      Math.max(0, Math.min(t.last - t.first + 1, year - t.first))
-    ];
-  }
-
-  // The years with a darker ring, past the first year.
-  private ringYears() {
-    const t = this.time!;
-    const out: number[] = [];
-    for (
-      let y = Math.ceil((t.first + 1) / MAJOR) * MAJOR;
-      y <= t.last;
-      y += MAJOR
-    )
-      out.push(y);
-    return out;
   }
 
   // Each orchid's colour, by its place in `palette`. Until it's given for
@@ -1351,9 +1342,6 @@ export class TreeCanvas3D {
     // From the top the plates' names would sit on top of each other.
     if (this.flat || this.ortho > 0 || morph) this.nameBoxes.length = 0;
     else this.plateNames(order.map((o) => o.p));
-    if (morph) return;
-    if (this.time) this.yearTicks();
-    if (this.gens) this.genTicks();
   }
 
   private ringLines(p: Plate) {
@@ -1404,18 +1392,84 @@ export class TreeCanvas3D {
       ctx.globalAlpha = (MAJOR_ALPHA * (s + 1)) / 4;
       ctx.stroke(path);
     });
+    // Each later generation labelled in the middle of its ring.
+    const labels: RingLabel[] = [];
+    for (let k = 1; k < n; k++) {
+      const mid = (at(k) + at(k + 1)) / 2;
+      labels.push({ text: ordinal(k), r: mid, room: at(k + 1) - at(k) });
+    }
+    this.ringLabels(p, px, labels);
   }
 
-  // Generations along one radius of the newest stratum, in the middle of
-  // each ring.
-  private genTicks() {
-    const t = this.gens!;
-    const n = t.starts.length - 1;
-    const labels: [string, number][] = [];
-    for (let k = n - 1; k >= 1; k--)
-      labels.push([ordinal(k), (t.starts[k] + t.starts[k + 1]) / 2]);
-    labels.push(['Species', 0]);
-    this.radiusLabels(t.outer, labels);
+  // Labels round their rings, along them, about every LABEL_EVERY pixels
+  // at angles that stay put as the view zooms (each halving the last's
+  // step), where the ring has `room` world units free either side that
+  // are LABEL_ROOM pixels across there. Where two would meet, the first
+  // wins.
+  private ringLabels(p: Plate, px: number, labels: RingLabel[]) {
+    const { ctx, w, h } = this;
+    ctx.font = `10px ${this.fontFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = this.theme.bg;
+    ctx.fillStyle = this.theme.fg;
+    const taken: number[] = [];
+    const point = (r: number, a: number) =>
+      this.projectPoint(this.place(p.b, r * Math.cos(a), r * Math.sin(a)));
+    const outer = Math.max(0, ...labels.map((l) => l.r));
+    const c = this.projectPoint(p.centre);
+    if (!outer || c.d <= 0) return;
+    const across = [0, 1, 2, 3].map((k) => {
+      const e = point(outer, (k * Math.PI) / 4);
+      return Math.hypot(e.x - c.x, e.y - c.y);
+    });
+    if (Math.min(...across) < LABEL_OPEN * Math.max(...across)) return;
+    for (const { text, r, room } of labels) {
+      // Too close to any ring, from any side, to be worth trying.
+      if (room * px < LABEL_ROOM) continue;
+      const count =
+        2 ** Math.floor(Math.log2((2 * Math.PI * r * px) / LABEL_EVERY));
+      const n = Math.max(1, Math.min(256, count));
+      const tw = ctx.measureText(text).width;
+      for (let k = 0; k < n; k++) {
+        // Off the axes, where a disc's outline crosses its neighbours'.
+        const a = ((k + 0.375) / n) * 2 * Math.PI;
+        const s = point(r, a);
+        if (s.d <= 0 || s.x < -tw || s.x > w + tw || s.y < -10 || s.y > h + 10)
+          continue;
+        const i0 = point(r - room / 2, a);
+        const o0 = point(r + room / 2, a);
+        if (Math.hypot(o0.x - i0.x, o0.y - i0.y) < LABEL_ROOM) continue;
+        const half = tw / 2 + 4;
+        if (
+          taken.some(
+            (_, j) =>
+              j % 2 === 0 &&
+              Math.abs(taken[j] - s.x) < half * 2 &&
+              Math.abs(taken[j + 1] - s.y) < 12,
+          )
+        )
+          continue;
+        taken.push(s.x, s.y);
+        // Along the ring, upright.
+        const t0 = point(r, a - 0.01);
+        const t1 = point(r, a + 0.01);
+        let angle = Math.atan2(t1.y - t0.y, t1.x - t0.x);
+        if (angle > Math.PI / 2) angle -= Math.PI;
+        else if (angle < -Math.PI / 2) angle += Math.PI;
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(angle);
+        ctx.globalAlpha = 1;
+        ctx.strokeText(text, 0, 0);
+        ctx.globalAlpha = LABEL_ALPHA;
+        ctx.fillText(text, 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Rings on a plate: every fifth year darker, every year between faint,
@@ -1451,10 +1505,26 @@ export class TreeCanvas3D {
     // `lo` pixels, all of it at `hi`.
     const step = (room: number, lo: number, hi: number) =>
       Math.min(4, Math.floor(((room * px - lo) / (hi - lo)) * 4));
-    for (let k = 1; k < span; k++) {
+    // Each year labelled in the middle of its ring, with room to the next
+    // year labelled either side: the five-year ones first, then the rest.
+    const labels: RingLabel[] = [];
+    for (let k = 0; k < span; k++) {
       const year = t.first + k;
       const r = t.starts[k];
-      if (year % MAJOR === 0) {
+      const major = year % MAJOR === 0;
+      const by = major ? MAJOR : 1;
+      const mid = (at(k) + at(k + 1)) / 2;
+      labels.push({
+        text: String(year),
+        r: mid,
+        room: Math.min(
+          mid - (at(k - by) + at(k - by + 1)) / 2,
+          (at(k + by) + at(k + by + 1)) / 2 - mid,
+        ),
+        major,
+      });
+      if (k === 0) continue;
+      if (major) {
         // Room to the five-year rings either side.
         const room = Math.min(r - at(k - MAJOR), at(k + MAJOR) - r);
         const s = step(room, MAJOR_FADE[0], MAJOR_FADE[1]);
@@ -1475,90 +1545,11 @@ export class TreeCanvas3D {
       ctx.globalAlpha = (MAJOR_ALPHA * (s + 1)) / 4;
       ctx.stroke(path);
     });
-  }
-
-  // The five-year rings' years on the last plate (the latest generation),
-  // newest first, so the outer rings, where most orchids are, win.
-  private yearTicks() {
-    this.radiusLabels(
-      this.time!.outer,
-      this.ringYears()
-        .reverse()
-        .map((y) => [String(y), this.yearR(y)]),
-    );
-  }
-
-  // Labels at radii along one radius of the last plate: the radius that's
-  // longest on screen, so its rings are furthest apart. Where two would
-  // overlap, the first wins.
-  private radiusLabels(outer: number, labels: [string, number][]) {
-    const p = this.plates[this.plates.length - 1];
-    const q = this.plates[0];
-    if (!p || !q) return;
-    const { ctx, w, h } = this;
-    const c = this.projectPoint(p.centre);
-    const c0 = this.projectPoint(q.centre);
-    let sx = c.x - c0.x;
-    let sy = c.y - c0.y;
-    const sl = Math.hypot(sx, sy) || 1;
-    sx /= sl;
-    sy /= sl;
-    let best = 0;
-    let bestScore = -Infinity;
-    for (let k = 0; k < 32; k++) {
-      const a = (k / 32) * 2 * Math.PI;
-      const e = this.projectPoint(
-        this.place(p.b, outer * Math.cos(a), outer * Math.sin(a)),
-      );
-      if (e.d <= 0) continue;
-      const dx = e.x - c.x;
-      const dy = e.y - c.y;
-      const len = Math.hypot(dx, dy);
-      // Longest first; then away from the other plates, then rightward,
-      // clear of the plate names on the left.
-      const score =
-        len *
-        (1 +
-          0.15 * ((dx * sx + dy * sy) / (len || 1)) +
-          0.1 * (dx / (len || 1)));
-      if (score > bestScore) {
-        bestScore = score;
-        best = a;
-      }
-    }
-
-    ctx.font = `12px ${this.fontFamily}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 3;
-    const taken: number[][] = [];
-    const label = (text: string, r: number) => {
-      const s = this.projectPoint(
-        this.place(p.b, r * Math.cos(best), r * Math.sin(best)),
-      );
-      if (s.d <= 0 || s.x < 0 || s.x > w || s.y < 0 || s.y > h) return;
-      const tw = ctx.measureText(text).width / 2 + 3;
-      if (
-        taken.some(
-          ([x, y]) => Math.abs(x - s.x) < tw * 2 + 6 && Math.abs(y - s.y) < 14,
-        ) ||
-        this.nameBoxes.some(
-          (b) =>
-            b.x0 < s.x + tw &&
-            s.x - tw < b.x1 &&
-            b.y0 < s.y + 8 &&
-            s.y - 8 < b.y1,
-        )
-      )
-        return;
-      taken.push([s.x, s.y]);
-      ctx.strokeStyle = this.theme.bg;
-      ctx.fillStyle = this.theme.fg;
-      ctx.strokeText(text, s.x, s.y);
-      ctx.fillText(text, s.x, s.y);
-    };
-    for (const [text, r] of labels) label(text, r);
+    // Five-year labels over the years between, where they'd meet.
+    this.ringLabels(p, px, [
+      ...labels.filter((l) => l.major),
+      ...labels.filter((l) => !l.major),
+    ]);
   }
 
   // Dots, one path per colour; those outside the lineage faded. Big enough
