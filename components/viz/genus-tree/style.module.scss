@@ -188,3 +188,27 @@
     }
   }
 }
+
+// The genus and the second genus, side by side.
+.pickers {
+  display: flex;
+  gap: 8px;
+
+  @media (max-width: 520px) {
+    flex: 1;
+    min-width: 0;
+
+    > * {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+}
+
+// A genus's colour in the legend, with a second genus.
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}

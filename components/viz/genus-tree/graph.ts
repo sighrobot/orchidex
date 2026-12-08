@@ -27,6 +27,10 @@ export type Graph = {
   years: (number | null)[];
   // Why a hybrid is short of a parent in the genus (SEED_OUTSIDE etc.).
   flags: Uint8Array;
+  // Each orchid's genus, as its place in `genera`.
+  genusOf: Uint8Array;
+  // The genera drawn: one, or a pair and the genera of their crosses.
+  genera: string[];
   // Parents from other genera, by child: [seed, genus, epithet].
   foreign: Map<number, [boolean, string, string][]>;
   edgeParent: Int32Array;
@@ -43,6 +47,7 @@ export function buildGraph(
   nodes: GenusTreeNode[],
   edges: GenusTreeEdge[],
   foreignParents: GenusTreeForeign[] = [],
+  genera: string[] = [],
 ): Graph {
   // Orchids with no link to another in the genus are left out: they'd sit
   // alone, joined to nothing. The rest are numbered afresh.
@@ -106,6 +111,8 @@ export function buildGraph(
     kinds: Uint8Array.from(nodes, ([, , k]) => Math.max(0, KINDS.indexOf(k))),
     years: nodes.map(([, , , y]) => y),
     flags: Uint8Array.from(nodes, ([, , , , f]) => f ?? 0),
+    genusOf: Uint8Array.from(nodes, ([, , , , , gi]) => Math.max(0, gi ?? 0)),
+    genera,
     foreign,
     edgeParent,
     edgeChild,

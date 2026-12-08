@@ -3,6 +3,7 @@ import type { Orientation } from './layout';
 import {
   EDGE_ALPHA,
   fitText,
+  GENUS_COLORS,
   KIND_COLORS,
   mixColor,
   POLLEN_COLOR,
@@ -1520,11 +1521,17 @@ export class TreeCanvas3D {
     const { ctx, sx, sy, sd, ss, w, h } = this;
     const g = this.g!;
     if (lit) members = members.filter((i) => lit.nodes[i]);
-    KINDS.forEach((kind, ki) => {
+    // By kind, or with more than one genus, by genus: the first, the
+    // second, then the crosses between them in one colour.
+    const byGenus = g.genera.length > 1;
+    const groups = byGenus ? GENUS_COLORS : KINDS.map((k) => KIND_COLORS[k]);
+    const groupOf = (i: number) =>
+      byGenus ? Math.min(g.genusOf[i], GENUS_COLORS.length - 1) : g.kinds[i];
+    groups.forEach((color, ki) => {
       const path = new Path2D();
       let any = false;
       for (const i of members) {
-        if (g.kinds[i] !== ki || sd[i] <= 0) continue;
+        if (groupOf(i) !== ki || sd[i] <= 0) continue;
         const r = this.dotR(i);
         if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r)
           continue;
@@ -1542,7 +1549,7 @@ export class TreeCanvas3D {
           named.push(i);
       }
       if (!any) return;
-      ctx.fillStyle = KIND_COLORS[kind];
+      ctx.fillStyle = color;
       ctx.fill(path);
     });
     // Hybrids short of a parent in the genus: hollowed out.

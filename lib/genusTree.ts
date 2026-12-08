@@ -10,8 +10,15 @@ export const SEED_UNKNOWN = 4; // no resolved seed parent
 export const POLLEN_UNKNOWN = 8;
 
 // One orchid in a genus tree: [id, epithet, kind, year registered or null,
-// flags as above].
-export type GenusTreeNode = [string, string, Kind, number | null, number];
+// flags as above, its genus's place in `genera` (0 if left out)].
+export type GenusTreeNode = [
+  string,
+  string,
+  Kind,
+  number | null,
+  number,
+  number?,
+];
 
 // A parent link between two orchids of the genus, by their place in
 // `nodes`: [parent, child, 1 if seed parent else 0].
@@ -41,4 +48,7 @@ export type GenusTreeData = GenusTreeStats & {
   nodes: GenusTreeNode[];
   edges: GenusTreeEdge[];
   foreign: GenusTreeForeign[];
+  // The genera drawn: the genus; with a second, it, then the genera of
+  // the crosses between them. Older responses leave it out.
+  genera?: string[];
 };

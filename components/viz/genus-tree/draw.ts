@@ -11,6 +11,9 @@ export const KIND_COLORS: Record<(typeof KINDS)[number], string> = {
 };
 export const SEED_COLOR = 'rgb(218, 112, 214)';
 export const POLLEN_COLOR = 'rgb(232, 160, 40)';
+// With a second genus, dots are coloured by genus instead of kind: the
+// genus, the second, and the genera of the crosses between them.
+export const GENUS_COLORS = ['#3e7bfa', '#12a594', '#8e4ec6'];
 
 export type Theme = { fg: string; bg: string };
 

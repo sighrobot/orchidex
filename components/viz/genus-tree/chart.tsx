@@ -17,7 +17,7 @@ import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
 import { H2 } from 'components/layout';
-import GenusInput from 'components/genus-input';
+import GenusInput, { type Genus } from 'components/genus-input';
 import Toolbar from 'components/toolbar/toolbar';
 import { makeHrefGrex } from 'components/link/grex';
 import { useResolvedTheme } from 'lib/hooks/useResolvedTheme';
@@ -33,9 +33,9 @@ import {
 } from 'lib/genusTree';
 import type { Kind } from 'lib/types';
 
-import { buildGraph, KINDS, lineage } from './graph';
+import { buildGraph, KINDS, lineage, type Graph } from './graph';
 import { orderBands, type Orientation } from './layout';
-import { POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
+import { GENUS_COLORS, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
 import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
@@ -77,6 +77,7 @@ const PARAMS = {
   stack: 'stack',
   orchid: 'id',
   flat: 'flat',
+  pair: 'with',
 };
 
 const fmt = new Intl.NumberFormat('en-US');
@@ -100,6 +101,14 @@ const fetchTree = async (url: string): Promise<GenusTreeData> => {
   return res.json();
 };
 
+const fetchGenera = async (url: string): Promise<Genus[]> => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Couldn't load the genera (${res.status})`);
+  return res.json();
+};
+
+const segment = (genus: string) => encodeURIComponent(genus.toLowerCase());
+
 // A hybrid's seed parent or pollen parent when it isn't in the genus.
 function parentNote(
   graph: ReturnType<typeof buildGraph>,
@@ -120,11 +129,27 @@ function parentNote(
 // parent, in one band per generation.
 export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const { genus } = stats;
+  // A second genus, drawn with the first, from the genera it's been
+  // crossed with. Read from the URL before the tree is fetched, so a
+  // shared pair loads once.
+  const [pair, setPair] = React.useState<string | null>(null);
+  const [urlRead, setUrlRead] = React.useState(false);
   const { data, error } = useSWR(
-    `/api/genus-tree/${encodeURIComponent(genus.toLowerCase())}`,
+    urlRead
+      ? `/api/genus-tree/${segment(genus)}${pair ? `/${segment(pair)}` : ''}`
+      : null,
     fetchTree,
+    { revalidateOnFocus: false, keepPreviousData: true },
+  );
+  const { data: crosses } = useSWR(
+    `/api/genus-crosses/${segment(genus)}`,
+    fetchGenera,
     { revalidateOnFocus: false },
   );
+  // The tree drawn is still the last pair's while the new one loads.
+  const drawnPair = data ? (data.genera?.[1] ?? null) : pair;
+  const pairLoading =
+    (drawnPair?.toLowerCase() ?? null) !== (pair?.toLowerCase() ?? null);
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const [tree, setTree] = React.useState<TreeCanvas3D | null>(null);
   const theme = THEMES[useResolvedTheme()];
@@ -136,7 +161,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const [flat, setFlat] = React.useState(false);
   const flatRef = React.useRef(flat);
   flatRef.current = flat;
-  const [selected, setSelected] = React.useState<number | null>(null);
+  // The selected orchid, by its place in the graph it was picked in.
+  const [selection, setSelection] = React.useState<{
+    graph: Graph;
+    i: number;
+  } | null>(null);
   const [hovered, setHovered] = React.useState<{
     i: number;
     x: number;
@@ -144,8 +173,32 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   } | null>(null);
 
   const graph = React.useMemo(
-    () => buildGraph(data?.nodes ?? [], data?.edges ?? [], data?.foreign),
-    [data],
+    () =>
+      buildGraph(
+        data?.nodes ?? [],
+        data?.edges ?? [],
+        data?.foreign,
+        data?.genera ?? [genus],
+      ),
+    [data, genus],
+  );
+  // In the graph drawn: when the genera change, the same orchid in the
+  // new graph, if it's there.
+  const selected = React.useMemo(() => {
+    if (!selection) return null;
+    if (selection.graph === graph) return selection.i;
+    return graph.indexOf.get(selection.graph.ids[selection.i]) ?? null;
+  }, [selection, graph]);
+  const setSelected = (i: number | null) =>
+    setSelection(i === null ? null : { graph, i });
+  const paired = graph.genera.length > 1;
+  // With two genera, names carry their genus.
+  const names = React.useMemo(
+    () =>
+      paired
+        ? graph.epithets.map((e, i) => `${graph.genera[graph.genusOf[i]]} ${e}`)
+        : graph.epithets,
+    [graph, paired],
   );
   const bands = React.useMemo(() => orderBands(graph), [graph]);
   const lit = React.useMemo(
@@ -176,7 +229,16 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       flatRef.current = true;
       setFlat(true);
     }
-  }, []);
+    const w = params.get(PARAMS.pair)?.trim();
+    if (w && w.toLowerCase() !== genus.toLowerCase()) setPair(w);
+    else if (w !== undefined) setParam(PARAMS.pair, null);
+    setUrlRead(true);
+  }, [genus]);
+
+  const changePair = (value: string | null) => {
+    setPair(value);
+    setParam(PARAMS.pair, value?.toLowerCase() ?? null);
+  };
   // After reading it above, so the first render doesn't wipe it.
   React.useEffect(() => setParam(PARAMS.flat, flat ? '1' : null), [flat]);
 
@@ -293,20 +355,44 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   return (
     <div className={style.genusTree}>
       <H2 className='sr-only'>
-        <i>{genus}</i> genus tree
+        <i>{genus}</i>
+        {pair && (
+          <>
+            {' '}
+            and <i>{pair}</i>
+          </>
+        )}{' '}
+        genus tree
       </H2>
       <Toolbar
         leading={
-          <GenusInput
-            value={genus.toLowerCase()}
-            basePath='/learn/genus-tree'
-          />
+          <div className={style.pickers}>
+            <GenusInput
+              value={genus.toLowerCase()}
+              basePath='/learn/genus-tree'
+            />
+            <GenusInput
+              value={pair?.toLowerCase() ?? ''}
+              options={crosses}
+              onPick={changePair}
+              label='With'
+              placeholder='Another genus'
+              clearLabel={`Only ${genus}`}
+              heading={`Crossed with ${genus}`}
+              countLabel='Crosses'
+              busy={pairLoading || (!crosses && !!pair)}
+            />
+          </div>
         }
         search={
           <Find
-            names={graph.epithets}
+            names={names}
             italic={isItalic}
-            placeholder={`Find an orchid in ${genus}`}
+            placeholder={
+              paired
+                ? `Find an orchid in ${graph.genera[0]} or ${graph.genera[1]}`
+                : `Find an orchid in ${genus}`
+            }
             picked={selected}
             onPick={find}
             onClear={clear}
@@ -315,7 +401,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       />
 
       {/* Only while the tree loads, or if it couldn't. */}
-      {!data && (
+      {(!data || error) && (
         <p className={style.summary}>
           {error
             ? error.message
@@ -325,6 +411,29 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
       <div className={style.bar}>
         <ul className={style.legend}>
+          {paired &&
+            [
+              graph.genera[0],
+              graph.genera[1],
+              ...(graph.genera.length > 2
+                ? [
+                    graph.genera.length > 4
+                      ? `${graph.genera.length - 2} genera of crosses`
+                      : graph.genera.slice(2).join(', '),
+                  ]
+                : []),
+            ].map((name, k) => (
+              <li
+                key={name}
+                title={k === 2 ? graph.genera.slice(2).join(', ') : undefined}
+              >
+                <span
+                  className={style.swatch}
+                  style={{ background: GENUS_COLORS[k] }}
+                />
+                {k < 2 || graph.genera.length <= 4 ? <i>{name}</i> : name}
+              </li>
+            ))}
           <li>
             <span className={style.line} style={{ background: SEED_COLOR }} />
             Seed parent
@@ -354,7 +463,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               className={style.open}
               href={makeHrefGrex({
                 id: graph.ids[selected],
-                genus,
+                genus: graph.genera[graph.genusOf[selected]] ?? genus,
                 epithet: graph.epithets[selected],
               })}
             >
@@ -369,7 +478,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           className={style.canvas}
           ref={canvasRef}
           role='img'
-          aria-label={`Genus tree of ${genus}: ${plural(graph.n, 'orchid', 'orchids')} in ${bands.length} bands, ${orientation}`}
+          aria-label={`Genus tree of ${graph.genera.join(', ')}: ${plural(graph.n, 'orchid', 'orchids')} in ${bands.length} bands, ${orientation}`}
           aria-busy={!data}
         />
 
@@ -379,7 +488,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             style={{ left: hovered.x, top: hovered.y }}
             data-italic={isItalic(hovered.i)}
           >
-            {graph.epithets[hovered.i]}
+            {names[hovered.i]}
           </div>
         )}
 

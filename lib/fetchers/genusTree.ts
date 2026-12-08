@@ -16,17 +16,18 @@ import {
 const normalize = (raw: string) => capitalize(raw.trim().toLowerCase());
 
 // Each hybrid's parent links, flagged by whether the parent is in the
-// genus, and each hybrid's flags.
+// genera ($1, an array: one genus, or a pair and the genera of the crosses
+// between them), and each hybrid's flags.
 const PARENT_LINKS = `
   g AS MATERIALIZED (
-    SELECT id, source, kind FROM core.node WHERE genus = $1
+    SELECT id, source, kind FROM core.node WHERE genus = ANY($1::text[])
   ),
   hy AS (
     SELECT id FROM g
     WHERE source = 'rhs' AND kind IN ('primary', 'complex', 'hybrid')
   ),
   pe AS MATERIALIZED (
-    SELECT e.parent_id, e.child_id, e.role, p.genus = $1 AS inside,
+    SELECT e.parent_id, e.child_id, e.role, p.genus = ANY($1::text[]) AS inside,
       p.genus, p.epithet
     FROM g
     JOIN core.edge e ON e.child_id = g.id
@@ -52,6 +53,7 @@ const STATS = `
 const STATS_SQL = `WITH ${PARENT_LINKS} SELECT ${STATS} FROM fl`;
 
 // Nodes numbered in id order; links and foreign parents by those numbers.
+// A node's last element is its genus's place in $1.
 const GRAPH_SQL = `
   WITH ${PARENT_LINKS},
   ed AS (
@@ -62,7 +64,7 @@ const GRAPH_SQL = `
     SELECT id FROM hy UNION SELECT parent_id FROM ed UNION SELECT child_id FROM ed
   ),
   nd AS MATERIALIZED (
-    SELECT n.id, n.epithet, n.kind,
+    SELECT n.id, n.epithet, n.kind, array_position($1::text[], n.genus) - 1 AS gi,
       extract(year FROM n.registered_on)::int AS y,
       coalesce(fl.flags, 0) AS flags,
       (row_number() OVER (ORDER BY n.id))::int - 1 AS ix
@@ -70,7 +72,7 @@ const GRAPH_SQL = `
   )
   SELECT
     (SELECT row_to_json(s) FROM (SELECT ${STATS} FROM fl) s) AS stats,
-    (SELECT coalesce(json_agg(json_build_array(id, epithet, kind, y, flags)
+    (SELECT coalesce(json_agg(json_build_array(id, epithet, kind, y, flags, gi)
       ORDER BY ix), '[]') FROM nd) AS nodes,
     (SELECT coalesce(json_agg(json_build_array(a.ix, b.ix,
       CASE WHEN ed.role = 'seed' THEN 1 ELSE 0 END)), '[]')
@@ -86,18 +88,49 @@ export async function fetchGenusTreeStats(
   rawGenus: string,
 ): Promise<GenusTreeStats> {
   const genus = normalize(rawGenus);
-  const [stats] = (await queryOrThrow(STATS_SQL, [genus])) as unknown as Omit<
+  const [stats] = (await queryOrThrow(STATS_SQL, [[genus]])) as unknown as Omit<
     GenusTreeStats,
     'genus'
   >[];
   return { genus, ...stats };
 }
 
+// The genera of hybrids with a parent in each of two genera: the crosses
+// between them (Phalaenopsis × Vanda are registered as Vandaenopsis).
+const BRIDGES_SQL = `
+  SELECT DISTINCT c.genus
+  FROM core.node a
+  JOIN core.edge e ON e.parent_id = a.id
+  JOIN core.edge f ON f.child_id = e.child_id AND f.parent_id <> e.parent_id
+  JOIN core.node b ON b.id = f.parent_id
+  JOIN core.node c ON c.id = e.child_id
+  WHERE a.genus = $1 AND b.genus = $2
+    AND c.genus <> ALL (ARRAY[$1, $2, 'na'])
+  ORDER BY 1`;
+
 // The whole tree: a few megabytes for the largest genera, so it's served
-// by /api/genus-tree rather than embedded in the page.
-export async function fetchGenusTree(rawGenus: string): Promise<GenusTreeData> {
+// by /api/genus-tree rather than embedded in the page. With a second
+// genus, both trees in one, joined by the genera of the crosses between
+// them; `genera` lists the genus, the second, then those.
+export async function fetchGenusTree(
+  rawGenus: string,
+  rawWith?: string,
+): Promise<GenusTreeData> {
   const genus = normalize(rawGenus);
-  const [row] = (await queryOrThrow(GRAPH_SQL, [genus])) as unknown as {
+  const second = rawWith ? normalize(rawWith) : null;
+  const genera =
+    second && second !== genus
+      ? [
+          genus,
+          second,
+          ...(
+            (await queryOrThrow(BRIDGES_SQL, [genus, second])) as unknown as {
+              genus: string;
+            }[]
+          ).map((r) => r.genus),
+        ]
+      : [genus];
+  const [row] = (await queryOrThrow(GRAPH_SQL, [genera])) as unknown as {
     stats: Omit<GenusTreeStats, 'genus'>;
     nodes: GenusTreeNode[];
     edges: GenusTreeEdge[];
@@ -105,6 +138,7 @@ export async function fetchGenusTree(rawGenus: string): Promise<GenusTreeData> {
   }[];
   return {
     genus,
+    genera,
     ...row.stats,
     nodes: row.nodes,
     edges: row.edges,
@@ -130,4 +164,25 @@ export async function fetchHybridGenera(
     c: number;
   }[];
   return rows.map((r) => ({ genus: r.g, hybrids: Number(r.c) }));
+}
+
+// The genera a genus has been crossed with: the other parent's genus of
+// each hybrid with a parent in it, most crosses first. Abbreviation-less,
+// in the shape the genus picker takes.
+const CROSSES_SQL = `
+  SELECT b.genus AS g, count(DISTINCT e.child_id)::int AS c, NULL AS a
+  FROM core.node a
+  JOIN core.edge e ON e.parent_id = a.id
+  JOIN core.edge f ON f.child_id = e.child_id AND f.parent_id <> e.parent_id
+  JOIN core.node b ON b.id = f.parent_id
+  WHERE a.genus = $1 AND b.genus <> ALL (ARRAY[$1, 'na'])
+  GROUP BY b.genus
+  ORDER BY 2 DESC, 1`;
+
+export async function fetchCrossedGenera(
+  rawGenus: string,
+): Promise<{ g: string; c: number; a: null }[]> {
+  return (await queryOrThrow(CROSSES_SQL, [
+    normalize(rawGenus),
+  ])) as unknown as { g: string; c: number; a: null }[];
 }

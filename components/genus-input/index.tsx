@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ChevronsUpDown, Loader2, Search } from 'lucide-react';
+import { Check, ChevronsUpDown, Loader2, Search, X } from 'lucide-react';
 import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { capitalize } from 'lib/utils';
 
 import style from './style.module.scss';
 
-type Genus = {
+export type Genus = {
   // Name, as registered.
   g: string;
   // Registered orchids.
@@ -55,13 +55,34 @@ function search(genera: Genus[], q: string, current: string) {
 }
 
 // A button showing the current genus that opens a search of every genus;
-// picking one goes to `${basePath}/${genus}`.
+// picking one goes to `${basePath}/${genus}`. Given `options`, it searches
+// those instead, and given `onPick`, calls it rather than navigating, with
+// null for `clearLabel`'s option, which empties it.
 export default function GenusInput({
   basePath,
   value,
+  options,
+  onPick,
+  label = 'Genus',
+  placeholder = 'None',
+  clearLabel,
+  heading = 'Most registered',
+  countLabel = 'Orchids',
+  busy = false,
 }: {
-  basePath: string;
+  basePath?: string;
+  // Lowercase, or empty for none.
   value: string;
+  options?: Genus[];
+  onPick?: (genus: string | null) => void;
+  label?: string;
+  // Shown when `value` is empty.
+  placeholder?: string;
+  clearLabel?: string;
+  heading?: string;
+  countLabel?: string;
+  // Shows the spinner, as while the picked genus loads.
+  busy?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -73,21 +94,30 @@ export default function GenusInput({
   const listRef = React.useRef<HTMLUListElement>(null);
   const listId = React.useId();
 
-  const { data: genera = [], isLoading } = useSWR('/api/genera', fetchGenera, {
-    revalidateOnFocus: false,
-  });
+  const { data: fetched = [], isLoading: fetching } = useSWR(
+    options ? null : '/api/genera',
+    fetchGenera,
+    { revalidateOnFocus: false },
+  );
+  const genera = options ?? fetched;
+  const isLoading = options ? false : fetching;
   const current = value.toLowerCase();
   const results = React.useMemo(
     () => search(genera, query, current),
     [genera, query, current],
   );
-  const at = Math.min(active, results.length - 1);
+  // `clearLabel`'s option leads the list, while there's no query.
+  const lead = clearLabel && current && !query.trim() ? 1 : 0;
+  const total = results.length + lead;
+  const at = Math.min(active, total - 1);
 
   const hrefOf = (genus: string) => `${basePath}/${genus.toLowerCase()}`;
 
-  const pick = (genus: string) => {
+  const pick = (genus: string | null) => {
     setOpen(false);
-    if (genus.toLowerCase() === current) return;
+    if ((genus?.toLowerCase() ?? '') === current) return;
+    if (onPick) return onPick(genus);
+    if (genus === null) return;
     setTarget(genus);
     startTransition(() => router.push(hrefOf(genus)));
   };
@@ -100,16 +130,16 @@ export default function GenusInput({
   }, [at]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!results.length) return;
+    if (!total) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((at + 1) % results.length);
+      setActive((at + 1) % total);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((at - 1 + results.length) % results.length);
+      setActive((at - 1 + total) % total);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      pick(results[at].g);
+      pick(at < lead ? null : results[at - lead].g);
     }
   };
 
@@ -132,13 +162,19 @@ export default function GenusInput({
           role='combobox'
           aria-expanded={open}
           aria-controls={listId}
-          aria-busy={pending}
-          aria-label={`Genus: ${shown}. Change genus`}
+          aria-busy={pending || busy}
+          aria-label={`${label}: ${shown || placeholder}. Change genus`}
           className={style.trigger}
         >
-          <span className={style.label}>Genus</span>
-          <i className={style.value}>{shown}</i>
-          {pending ? (
+          <span className={style.label}>{label}</span>
+          {shown ? (
+            <i className={style.value}>{shown}</i>
+          ) : (
+            <span className={`${style.value} ${style.placeholder}`}>
+              {placeholder}
+            </span>
+          )}
+          {pending || busy ? (
             <Loader2 className={style.spinner} />
           ) : (
             <ChevronsUpDown className={style.chevron} />
@@ -155,9 +191,7 @@ export default function GenusInput({
             placeholder='Search genera or abbreviations'
             aria-label='Search genera'
             aria-controls={listId}
-            aria-activedescendant={
-              results.length ? `${listId}-${at}` : undefined
-            }
+            aria-activedescendant={total ? `${listId}-${at}` : undefined}
             onChange={(e) => {
               setQuery(e.target.value);
               setActive(0);
@@ -169,16 +203,36 @@ export default function GenusInput({
         <div className={style.heading}>
           {query.trim()
             ? `${results.length === MAX_RESULTS ? `Top ${MAX_RESULTS}` : results.length} ${results.length === 1 ? 'match' : 'matches'}`
-            : 'Most registered'}
-          <span>Orchids</span>
+            : heading}
+          <span>{countLabel}</span>
         </div>
 
         <ul ref={listRef} id={listId} role='listbox' className={style.list}>
+          {lead > 0 && (
+            <li
+              id={`${listId}-0`}
+              data-index={0}
+              role='option'
+              aria-selected={false}
+              data-active={at === 0}
+              className={style.option}
+              onMouseEnter={() => setActive(0)}
+              onClick={() => pick(null)}
+            >
+              <X className={style.check} />
+              {clearLabel}
+            </li>
+          )}
           {isLoading && <li className={style.note}>Loading genera…</li>}
           {!isLoading && !results.length && (
-            <li className={style.note}>No genus matches “{query.trim()}”</li>
+            <li className={style.note}>
+              {query.trim()
+                ? `No genus matches “${query.trim()}”`
+                : 'No genera to choose from'}
+            </li>
           )}
-          {results.map((genus, k) => {
+          {results.map((genus, r) => {
+            const k = r + lead;
             const selected = genus.g.toLowerCase() === current;
             return (
               <li
@@ -191,7 +245,7 @@ export default function GenusInput({
                 className={style.option}
                 onMouseEnter={() => {
                   setActive(k);
-                  router.prefetch(hrefOf(genus.g));
+                  if (!onPick) router.prefetch(hrefOf(genus.g));
                 }}
                 onClick={() => pick(genus.g)}
               >
