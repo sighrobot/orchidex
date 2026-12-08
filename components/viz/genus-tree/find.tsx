@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { X } from 'lucide-react';
 
 import style from './style.module.scss';
 
@@ -8,13 +9,15 @@ import style from './style.module.scss';
 const MAX_RESULTS = 12;
 
 // A search of the tree's orchids by name: those starting with the text,
-// then those containing it. Picking one calls `onPick` with its index.
+// then those containing it. Picking one calls `onPick` with its index; the
+// clear button empties the field and calls `onClear`.
 export default function Find({
   names,
   italic,
   placeholder,
   picked,
   onPick,
+  onClear,
 }: {
   names: string[];
   italic: (i: number) => boolean;
@@ -22,11 +25,13 @@ export default function Find({
   // The orchid picked, here or elsewhere: its name fills the field.
   picked: number | null;
   onPick: (i: number) => void;
+  onClear: () => void;
 }) {
   const [query, setQuery] = React.useState('');
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   const listId = React.useId();
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     setQuery(picked === null ? '' : (names[picked] ?? ''));
@@ -75,9 +80,17 @@ export default function Find({
 
   const showing = open && results.length > 0;
 
+  const clear = () => {
+    setQuery('');
+    setOpen(false);
+    onClear();
+    inputRef.current?.focus();
+  };
+
   return (
     <div className={style.findWrap}>
       <input
+        ref={inputRef}
         className={style.find}
         role='combobox'
         aria-expanded={showing}
@@ -96,6 +109,17 @@ export default function Find({
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
       />
+      {(query || picked !== null) && (
+        <button
+          type='button'
+          className={style.clear}
+          aria-label='Clear'
+          title='Clear'
+          onClick={clear}
+        >
+          <X size={16} />
+        </button>
+      )}
       {showing && (
         <ul id={listId} role='listbox' className={style.results}>
           {results.map((i, n) => (

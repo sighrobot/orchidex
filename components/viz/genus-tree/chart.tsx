@@ -10,7 +10,6 @@ import {
   Minus,
   Plus,
   Rows3,
-  X,
 } from 'lucide-react';
 import useSWR from 'swr';
 
@@ -35,7 +34,6 @@ import type { Kind } from 'lib/types';
 import { buildGraph, KINDS, lineage } from './graph';
 import { orderBands, type Orientation } from './layout';
 import { KIND_COLORS, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
-import { FamilyTreeCanvas } from './family';
 import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
@@ -58,24 +56,6 @@ const TURN: Record<Orientation, string> = {
   horizontal: 'Lay it out from top to bottom',
 };
 
-type View = '3d' | 'family';
-
-const VIEW_NAMES: View[] = ['3d', 'family'];
-
-const VIEWS: { value: View; label: string; title: string }[] = [
-  {
-    value: '3d',
-    label: '3D',
-    title: 'Every orchid once, in a stack of discs',
-  },
-  {
-    value: 'family',
-    label: 'Family tree',
-    title:
-      'One orchid’s ancestors as a family tree, an orchid appearing again each time it was bred from',
-  },
-];
-
 // What runs down the 3D stack; the other is rings on each disc.
 type Stack = 'generation' | 'year';
 
@@ -94,8 +74,9 @@ const STACKS: { value: Stack; label: string; title: string }[] = [
   },
 ];
 
-// The URL keeps the view and orientation, so a link opens the tree as it
-// was shared. Defaults are left out.
+// The URL keeps the stack, orientation, top view and orchid, so a link
+// opens the tree as it was shared. Defaults are left out. `view` is only
+// read, from links made before the views became one.
 const PARAMS = {
   orientation: 'layout',
   view: 'view',
@@ -180,13 +161,10 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     { revalidateOnFocus: false },
   );
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
-  const [tree, setTree] = React.useState<
-    TreeCanvas3D | FamilyTreeCanvas | null
-  >(null);
+  const [tree, setTree] = React.useState<TreeCanvas3D | null>(null);
   const theme = THEMES[useResolvedTheme()];
 
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
-  const [view, setView] = React.useState<View>('3d');
   const [stack, setStack] = React.useState<Stack>('generation');
   const stackRef = React.useRef(stack);
   stackRef.current = stack;
@@ -210,16 +188,16 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     [graph, selected],
   );
 
-  // The view and orientation from the URL, once on arrival.
+  // The settings from the URL, once on arrival.
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const o = params.get(PARAMS.orientation);
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
+    // Views since merged into one (3d-year, strata) or retired (3d,
+    // timeline, family, boxes, dots) open it, the way they were if they
+    // still can.
     const v = params.get(PARAMS.view);
-    if (VIEW_NAMES.includes(v as View)) setView(v as View);
-    else if (v !== null) {
-      // Views since merged into 3D (3d-year, strata) or retired (timeline,
-      // boxes, dots) open 3D, the way they were if they still can.
+    if (v !== null) {
       setParam(PARAMS.view, null);
       if (v === 'strata') setParam(PARAMS.stack, 'year');
     }
@@ -242,17 +220,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setParam(PARAMS.orientation, value === 'vertical' ? null : value);
   };
 
-  const changeView = (value: View) => {
-    setView(value);
-    setParam(PARAMS.view, value === '3d' ? null : value);
-  };
-
   const changeStack = (value: Stack) => {
     setStack(value);
     setParam(PARAMS.stack, value === 'generation' ? null : value);
   };
 
-  // A renderer for the view, on the same canvas.
+  // The renderer, once.
   React.useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -262,25 +235,21 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         setHovered(i === null ? null : { i, x, y }),
       onFlat: setFlat,
     };
-    const next =
-      view === 'family'
-        ? new FamilyTreeCanvas(canvas, callbacks)
-        : new TreeCanvas3D(
-            canvas,
-            callbacks,
-            stackRef.current === 'year' ? 'strata' : 'date',
-          );
-    // The top view lasts until it's turned off, across views and visits.
+    const next = new TreeCanvas3D(
+      canvas,
+      callbacks,
+      stackRef.current === 'year' ? 'strata' : 'date',
+    );
+    // The top view lasts until it's turned off, across visits.
     if (flatRef.current) next.setFlat(true, false);
     setTree(next);
     setHovered(null);
     return () => next.destroy();
-  }, [view]);
+  }, []);
 
   // Turning the axes moves every orchid to its place in the other.
   React.useEffect(() => {
-    if (tree instanceof TreeCanvas3D)
-      tree.setArrangement(stack === 'year' ? 'strata' : 'date');
+    tree?.setArrangement(stack === 'year' ? 'strata' : 'date');
   }, [tree, stack]);
 
   // Theme and lineage first, so a new layout can frame the lineage.
@@ -376,25 +345,16 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             placeholder={`Find an orchid in ${genus}`}
             picked={selected}
             onPick={find}
+            onClear={clear}
           />
         }
         secondary={
-          <>
-            <Segmented<View>
-              label='View'
-              options={VIEWS}
-              value={view}
-              onChange={changeView}
-            />
-            {view === '3d' && (
-              <Segmented<Stack>
-                label='Down the stack'
-                options={STACKS}
-                value={stack}
-                onChange={changeStack}
-              />
-            )}
-          </>
+          <Segmented<Stack>
+            label='Down the stack'
+            options={STACKS}
+            value={stack}
+            onChange={changeStack}
+          />
         }
       />
 
@@ -407,31 +367,61 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         </p>
       )}
 
-      <ul className={style.legend}>
-        {LEGEND.map(({ kind, label }) => (
-          <li key={kind}>
-            <span
-              className={style.swatch}
-              style={{ background: KIND_COLORS[kind] }}
-            />
-            {label}
-          </li>
-        ))}
-        <li>
-          <span className={style.line} style={{ background: SEED_COLOR }} />
-          Seed parent
-        </li>
-        <li>
-          <span className={style.line} style={{ background: POLLEN_COLOR }} />
-          Pollen parent
-        </li>
-        {short > 0 && view !== 'family' && (
+      <div className={style.bar}>
+        <ul className={style.legend}>
+          {LEGEND.map(({ kind, label }) => (
+            <li key={kind}>
+              <span
+                className={style.swatch}
+                style={{ background: KIND_COLORS[kind] }}
+              />
+              {label}
+            </li>
+          ))}
           <li>
-            <span className={style.hollow} />
-            Parent outside the genus or unknown
+            <span className={style.line} style={{ background: SEED_COLOR }} />
+            Seed parent
           </li>
+          <li>
+            <span className={style.line} style={{ background: POLLEN_COLOR }} />
+            Pollen parent
+          </li>
+          {short > 0 && (
+            <li>
+              <span className={style.hollow} />
+              Parent outside the genus or unknown
+            </li>
+          )}
+        </ul>
+
+        {/* The selected orchid: its name is in the search, the rest here. */}
+        {selected !== null && lit && (
+          <p className={style.selection}>
+            <span>
+              {kindLabel(selected)}
+              {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
+            </span>
+            {[true, false].map((seed) => {
+              const note = parentNote(graph, selected, seed);
+              return note && <span key={String(seed)}>{note}</span>;
+            })}
+            <span>
+              {plural(lit.ancestors, 'ancestor', 'ancestors')},{' '}
+              {plural(lit.descendants, 'descendant', 'descendants')}
+            </span>
+            <Link
+              className={style.open}
+              href={makeHrefGrex({
+                id: graph.ids[selected],
+                genus,
+                epithet: graph.epithets[selected],
+              })}
+            >
+              Open orchid page
+            </Link>
+          </p>
         )}
-      </ul>
+      </div>
 
       <div className={style.canvasWrap}>
         <canvas
@@ -493,78 +483,25 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           >
             {orientation === 'vertical' ? <Columns3 /> : <Rows3 />}
           </Button>
-          {view !== 'family' && (
-            <Button
-              variant='outline'
-              size='icon'
-              aria-label={
-                flat
-                  ? `Spread the ${layers} apart`
-                  : `Look straight down, every ${layer} in one disc`
-              }
-              title={
-                flat
-                  ? `Spread the ${layers} apart`
-                  : `Look straight down, every ${layer} in one disc`
-              }
-              aria-pressed={flat}
-              onClick={toggleFlat}
-            >
-              {flat ? <Layers /> : <Disc3 />}
-            </Button>
-          )}
+          <Button
+            variant='outline'
+            size='icon'
+            aria-label={
+              flat
+                ? `Spread the ${layers} apart`
+                : `Look straight down, every ${layer} in one disc`
+            }
+            title={
+              flat
+                ? `Spread the ${layers} apart`
+                : `Look straight down, every ${layer} in one disc`
+            }
+            aria-pressed={flat}
+            onClick={toggleFlat}
+          >
+            {flat ? <Layers /> : <Disc3 />}
+          </Button>
         </div>
-
-        {selected !== null && lit && (
-          <div className={style.panel}>
-            <button
-              className={style.close}
-              aria-label='Clear selection'
-              onClick={clear}
-            >
-              <X size={16} />
-            </button>
-            <div className={style.name}>
-              <i>{genus}</i>{' '}
-              <span data-italic={isItalic(selected)}>
-                {graph.epithets[selected]}
-              </span>
-            </div>
-            <div className={`${style.meta} ${style.detail}`}>
-              {kindLabel(selected)}
-              {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
-            </div>
-            {[true, false].map((seed) => {
-              const note = parentNote(graph, selected, seed);
-              return (
-                note && (
-                  <div
-                    key={String(seed)}
-                    className={`${style.meta} ${style.detail}`}
-                  >
-                    {note}
-                  </div>
-                )
-              );
-            })}
-            <div className={style.foot}>
-              <span className={style.meta}>
-                {plural(lit.ancestors, 'ancestor', 'ancestors')},{' '}
-                {plural(lit.descendants, 'descendant', 'descendants')}
-              </span>
-              <Link
-                className={style.open}
-                href={makeHrefGrex({
-                  id: graph.ids[selected],
-                  genus,
-                  epithet: graph.epithets[selected],
-                })}
-              >
-                Open orchid page
-              </Link>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
