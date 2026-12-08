@@ -151,6 +151,9 @@ type Plate = {
   // Corners, in world units.
   corners: [number, number, number][];
   centre: [number, number, number];
+  // Which of its rings have orchids on them: by year from the first, or
+  // by generation. Only those are drawn.
+  rings?: Uint8Array;
 };
 
 export class TreeCanvas3D {
@@ -390,12 +393,14 @@ export class TreeCanvas3D {
         ? (this.byDate(bands) ?? this.inGrids(bands))
         : (this.byStrata(bands) ?? this.inGrids(bands));
 
+    this.markRings(bands);
     let r = extent();
     if (strata && this.time) {
       // By date, the undated core packed as far apart as its bigger dots
       // need, which widens the disc, so twice to come close.
       for (let k = 0; k < 2; k++) {
         this.plates = this.byDate(bands, r / strata)!;
+        this.markRings(bands);
         r = extent();
       }
       this.dot = (DOT * r) / strata;
@@ -410,6 +415,35 @@ export class TreeCanvas3D {
     // Far enough for a gentle perspective.
     this.baseDist = r * 2.6;
     this.dist = this.flat ? this.baseDist * FLAT_DIST : this.baseDist;
+  }
+
+  // Each plate's rings with orchids on them, and all plates' together for
+  // the top view, where the plates are one disc.
+  private allRings: Uint8Array | null = null;
+  private markRings(bands: number[][]) {
+    const g = this.g!;
+    const t = this.time;
+    const size = t ? t.last - t.first + 1 : this.gens ? bands.length : 0;
+    if (!size) {
+      this.allRings = null;
+      return;
+    }
+    const gen = new Int32Array(g.n);
+    if (!t) bands.forEach((band, k) => band.forEach((i) => (gen[i] = k)));
+    const all = new Uint8Array(size);
+    for (const p of this.plates) {
+      const rings = new Uint8Array(size);
+      for (const i of p.members) {
+        const k = t
+          ? g.years[i] === null
+            ? -1
+            : g.years[i]! - t.first
+          : gen[i];
+        if (k >= 0) rings[k] = all[k] = 1;
+      }
+      p.rings = rings;
+    }
+    this.allRings = all;
   }
 
   // The generation axis and a plate's two axes, as world coordinates. In
@@ -1304,7 +1338,7 @@ export class TreeCanvas3D {
           ctx.lineWidth = 1;
           ctx.strokeStyle = theme.fg;
           ctx.stroke();
-          if (!morph) this.ringLines(p);
+          if (!morph) this.ringLines(p, true);
           ringsDrawn = true;
         }
         ctx.globalAlpha = 1;
@@ -1353,9 +1387,12 @@ export class TreeCanvas3D {
     else this.plateNames(order.map((o) => o.p));
   }
 
-  private ringLines(p: Plate) {
-    if (this.time) this.yearLines(p);
-    else if (this.gens) this.genLines(p);
+  // In the top view, one disc for all the plates, with all their rings.
+  private ringLines(p: Plate, all = false) {
+    const on = (all ? this.allRings : p.rings) ?? null;
+    if (!on) return;
+    if (this.time) this.yearLines(p, on);
+    else if (this.gens) this.genLines(p, on);
   }
 
   // Pixels per world unit across a plate, at its widest on screen.
@@ -1371,8 +1408,9 @@ export class TreeCanvas3D {
     );
   }
 
-  // A stratum's generation rings, each fading in as it gets room on screen.
-  private genLines(p: Plate) {
+  // A stratum's generation rings with orchids on them (`on`), each fading
+  // in as it gets room on screen.
+  private genLines(p: Plate, on: Uint8Array) {
     const t = this.gens!;
     const { ctx } = this;
     if (this.projectPoint(p.centre).d <= 0) return;
@@ -1381,6 +1419,7 @@ export class TreeCanvas3D {
     const at = (k: number) => (k <= 0 ? 0 : k >= n ? t.outer : t.starts[k]);
     const paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
     for (let k = 1; k < n; k++) {
+      if (!on[k]) continue;
       const r = t.starts[k];
       const room = Math.min(r - at(k - 1), at(k + 1) - r) * px;
       const s = Math.min(
@@ -1404,6 +1443,7 @@ export class TreeCanvas3D {
     // Each later generation labelled in the middle of its ring.
     const labels: RingLabel[] = [];
     for (let k = 1; k < n; k++) {
+      if (!on[k]) continue;
       const mid = (at(k) + at(k + 1)) / 2;
       labels.push({ text: ordinal(k), r: mid, room: at(k + 1) - at(k) });
     }
@@ -1481,10 +1521,11 @@ export class TreeCanvas3D {
     ctx.globalAlpha = 1;
   }
 
-  // Rings on a plate: every fifth year darker, every year between faint,
-  // so a year lines up from plate to plate. They fade in as the rings
-  // spread apart on screen, so from afar the plates stay clear.
-  private yearLines(p: Plate) {
+  // Rings on a plate, of the years with orchids on it (`on`): every fifth
+  // year darker, every year between faint, so a year lines up from plate
+  // to plate. They fade in as the rings spread apart on screen, so from
+  // afar the plates stay clear.
+  private yearLines(p: Plate, on: Uint8Array) {
     const t = this.time!;
     const { ctx } = this;
     const c = this.projectPoint(p.centre);
@@ -1518,6 +1559,7 @@ export class TreeCanvas3D {
     // year labelled either side: the five-year ones first, then the rest.
     const labels: RingLabel[] = [];
     for (let k = 0; k < span; k++) {
+      if (!on[k]) continue;
       const year = t.first + k;
       const r = t.starts[k];
       const major = year % MAJOR === 0;
