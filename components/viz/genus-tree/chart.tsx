@@ -2,7 +2,16 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Disc3, Layers, Maximize, Minus, Plus, X } from 'lucide-react';
+import {
+  Columns3,
+  Disc3,
+  Layers,
+  Maximize,
+  Minus,
+  Plus,
+  Rows3,
+  X,
+} from 'lucide-react';
 import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
@@ -43,18 +52,11 @@ const THEMES: Record<'light' | 'dark', Theme> = {
   dark: { fg: DARK_COLORS.fg, bg: DARK_COLORS.bg },
 };
 
-const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
-  {
-    value: 'vertical',
-    label: 'Vertical',
-    title: 'Generations from top to bottom',
-  },
-  {
-    value: 'horizontal',
-    label: 'Horizontal',
-    title: 'Generations from left to right',
-  },
-];
+// The orientation button's name: what pressing it does.
+const TURN: Record<Orientation, string> = {
+  vertical: 'Lay it out from left to right',
+  horizontal: 'Lay it out from top to bottom',
+};
 
 type View = '3d' | 'family';
 
@@ -392,12 +394,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
                 onChange={changeStack}
               />
             )}
-            <Segmented<Orientation>
-              label='Orientation'
-              options={ORIENTATIONS}
-              value={orientation}
-              onChange={changeOrientation}
-            />
           </>
         }
       />
@@ -483,6 +479,19 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             onClick={() => tree?.fit()}
           >
             <Maximize />
+          </Button>
+          <Button
+            variant='outline'
+            size='icon'
+            aria-label={TURN[orientation]}
+            title={TURN[orientation]}
+            onClick={() =>
+              changeOrientation(
+                orientation === 'vertical' ? 'horizontal' : 'vertical',
+              )
+            }
+          >
+            {orientation === 'vertical' ? <Columns3 /> : <Rows3 />}
           </Button>
           {view !== 'family' && (
             <Button
