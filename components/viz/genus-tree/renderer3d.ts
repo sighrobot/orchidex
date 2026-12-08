@@ -27,7 +27,9 @@ type Callbacks = {
   onFlat?: (on: boolean) => void;
 };
 
-// Spacing of dots on a plate, and their size, in world units.
+// Spacing of dots on a plate, and their size in strata, in world units.
+// Other arrangements scale dots to the tree's strata, so a tree's dots
+// are the same size on screen however it's arranged.
 const SPACING = 10;
 const DOT = 7.5;
 const PADDING = 24;
@@ -161,6 +163,8 @@ export class TreeCanvas3D {
   // Where this frame's plate names went, for the year labels to avoid.
   private nameBoxes: { y0: number; y1: number; x0: number; x1: number }[] = [];
   private radius = 1;
+  // Dot size, in world units.
+  private dot = DOT;
 
   // Camera: turned by yaw and pitch about the tree's centre, seen from
   // `dist` away, magnified by `zoom`, moved on screen by (panX, panY).
@@ -279,6 +283,7 @@ export class TreeCanvas3D {
       plates: this.morph?.plates ?? this.plates,
       baseDist: this.baseDist,
       dist: this.dist,
+      dot: this.dot,
       ride: this.ride,
       zoom: this.zoom,
       panX: this.panX,
@@ -305,6 +310,7 @@ export class TreeCanvas3D {
       z: this.wz.slice(),
       baseDist: this.baseDist,
       dist: this.dist,
+      dot: this.dot,
       zoom: this.zoom,
       panX: this.panX,
       panY: this.panY,
@@ -322,6 +328,7 @@ export class TreeCanvas3D {
       }
       this.baseDist = loglerp(from.baseDist, to.baseDist, t);
       this.dist = loglerp(from.dist, to.dist, t);
+      this.dot = loglerp(from.dot, to.dot, t);
       this.zoom = loglerp(from.zoom, to.zoom, t);
       this.panX = from.panX + (to.panX - from.panX) * t;
       this.panY = from.panY + (to.panY - from.panY) * t;
@@ -347,6 +354,20 @@ export class TreeCanvas3D {
     this.sd = new Float32Array(n);
     this.ss = new Float32Array(n);
 
+    const extent = () => {
+      let r = 1;
+      for (let i = 0; i < n; i++)
+        r = Math.max(r, Math.hypot(this.wx[i], this.wy[i], this.wz[i]));
+      return r;
+    };
+
+    // Dots as big next to the whole as in strata: lay strata out first
+    // to measure it.
+    this.dot = DOT;
+    let strata = 0;
+    if (this.arrangement !== 'strata' && this.byStrata(bands))
+      strata = extent();
+
     this.time = null;
     this.gens = null;
     this.plates =
@@ -354,9 +375,16 @@ export class TreeCanvas3D {
         ? (this.byDate(bands) ?? this.inGrids(bands))
         : (this.byStrata(bands) ?? this.inGrids(bands));
 
-    let r = 1;
-    for (let i = 0; i < n; i++)
-      r = Math.max(r, Math.hypot(this.wx[i], this.wy[i], this.wz[i]));
+    let r = extent();
+    if (strata && this.time) {
+      // By date, the undated core packed as far apart as its bigger dots
+      // need, which widens the disc, so twice to come close.
+      for (let k = 0; k < 2; k++) {
+        this.plates = this.byDate(bands, r / strata)!;
+        r = extent();
+      }
+      this.dot = (DOT * r) / strata;
+    }
     this.radius = r;
     // Plates, and orchids between them, as far as either goes.
     const along = this.orientation === 'vertical' ? this.wy : this.wx;
@@ -447,7 +475,7 @@ export class TreeCanvas3D {
   // and the same on every plate, so a year lines up through the stack.
   // Around a ring, orchids sit at their place in the band's order, so
   // parents and children face the same way. Null if nothing has a date.
-  private byDate(bands: number[][]): Plate[] | null {
+  private byDate(bands: number[][], coreScale = 1): Plate[] | null {
     const years = this.g!.years;
     let first = Infinity;
     let last = -Infinity;
@@ -472,8 +500,9 @@ export class TreeCanvas3D {
       }
 
     // Each year's rings of dots: their radii and how many dots each holds.
+    const pack = PACK * coreScale;
     const core = undatedMost
-      ? PACK * Math.sqrt(undatedMost) + SPACING
+      ? pack * Math.sqrt(undatedMost) + SPACING
       : SPACING;
     const starts = new Float64Array(span + 1);
     const rings: { r: number; cap: number }[][] = [];
@@ -521,7 +550,7 @@ export class TreeCanvas3D {
       }
       for (const i of undated) {
         const k = cored++;
-        at(b, i, PACK * Math.sqrt(k + 0.5), k * GOLDEN);
+        at(b, i, pack * Math.sqrt(k + 0.5), k * GOLDEN);
       }
       byYear.forEach((members, t) => {
         // Each to the ring with the most room left, so every ring spans
@@ -737,7 +766,7 @@ export class TreeCanvas3D {
   }
 
   get labelled() {
-    return this.baseScale() * DOT >= MIN_NAMED_DOT;
+    return this.baseScale() * this.dot >= MIN_NAMED_DOT;
   }
 
   // --- view ----------------------------------------------------------------
@@ -797,7 +826,7 @@ export class TreeCanvas3D {
     const fitX = (this.w - 2 * pad) / Math.max(1, x1 - x0);
     const fitY = (this.h - 2 * pad) / Math.max(1, y1 - y0);
     const [fitAlong, fitAcross] = vertical ? [fitY, fitX] : [fitX, fitY];
-    const readable = READABLE_DOT_PX / ((DOT * this.focal) / this.dist);
+    const readable = READABLE_DOT_PX / ((this.dot * this.focal) / this.dist);
     const z = Math.min(
       maxFit,
       fitAcross,
@@ -1549,7 +1578,11 @@ export class TreeCanvas3D {
           const q = Math.max(0.75, r);
           path.rect(sx[i] - q, sy[i] - q, 2 * q, 2 * q);
         }
-        if (named && DOT * ss[i] >= MIN_NAMED_DOT && named.length < MAX_NAMES)
+        if (
+          named &&
+          this.dot * ss[i] >= MIN_NAMED_DOT &&
+          named.length < MAX_NAMES
+        )
           named.push(i);
       }
       if (!any) return;
@@ -1577,7 +1610,7 @@ export class TreeCanvas3D {
 
   // A dot's radius on screen, in pixels.
   private dotR(i: number) {
-    return (DOT / 2) * this.ss[i];
+    return (this.dot / 2) * this.ss[i];
   }
 
   private ring(i: number, width: number) {
