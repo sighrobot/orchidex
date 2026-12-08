@@ -154,6 +154,8 @@ type Plate = {
   // Which of its rings have orchids on them: by year from the first, or
   // by generation. Only those are drawn.
   rings?: Uint8Array;
+  // How far out its rings with orchids, or its orchids, reach.
+  radius?: number;
 };
 
 export class TreeCanvas3D {
@@ -406,6 +408,7 @@ export class TreeCanvas3D {
       this.dot = (DOT * r) / strata;
     }
     this.radius = r;
+    this.sizePlates();
     // Plates, and orchids between them, as far as either goes.
     const along = this.orientation === 'vertical' ? this.wy : this.wx;
     let reach = Math.max(0, ...this.plates.map((p) => Math.abs(p.b)));
@@ -418,7 +421,9 @@ export class TreeCanvas3D {
   }
 
   // Each plate's rings with orchids on them, and all plates' together for
-  // the top view, where the plates are one disc.
+  // the top view, where the plates are one disc. Each plate ends at the
+  // outer edge of its outermost ring, its name still by the full disc's,
+  // so the names line up.
   private allRings: Uint8Array | null = null;
   private markRings(bands: number[][]) {
     const g = this.g!;
@@ -431,19 +436,49 @@ export class TreeCanvas3D {
     const gen = new Int32Array(g.n);
     if (!t) bands.forEach((band, k) => band.forEach((i) => (gen[i] = k)));
     const all = new Uint8Array(size);
+    // Where each ring ends, from a plate's centre.
+    const end = (k: number) =>
+      t
+        ? k + 1 >= size
+          ? t.outer
+          : t.starts[k + 1]
+        : k + 1 >= size
+          ? this.gens!.outer
+          : this.gens!.starts[k + 1];
+    const across = this.orientation === 'vertical' ? this.wx : this.wy;
     for (const p of this.plates) {
       const rings = new Uint8Array(size);
+      let radius = t ? t.core : 0;
       for (const i of p.members) {
         const k = t
           ? g.years[i] === null
             ? -1
             : g.years[i]! - t.first
           : gen[i];
-        if (k >= 0) rings[k] = all[k] = 1;
+        if (k >= 0) {
+          rings[k] = all[k] = 1;
+          radius = Math.max(radius, end(k));
+        }
+        radius = Math.max(radius, Math.hypot(across[i], this.wz[i]));
       }
       p.rings = rings;
+      p.radius = radius;
     }
     this.allRings = all;
+  }
+
+  // Each plate's outline: out to its outermost ring with orchids, with
+  // room for a dot; its name, and the top view's one disc, by the
+  // biggest's.
+  private sizePlates() {
+    const margin = Math.max(SPACING, this.dot);
+    const sized = this.plates.filter((p) => p.radius !== undefined);
+    if (!sized.length) return;
+    const biggest = Math.max(...sized.map((p) => p.radius!)) + margin;
+    for (const p of sized) {
+      if (!p.bare) p.corners = this.circle(p.b, p.radius! + margin);
+      p.rim = this.circle(p.b, biggest);
+    }
   }
 
   // The generation axis and a plate's two axes, as world coordinates. In
@@ -1325,7 +1360,10 @@ export class TreeCanvas3D {
         dotted.push(p);
         continue;
       }
-      const c = p.corners.map((q) => this.projectPoint(q));
+      // From the top, the plates as one disc, as big as the biggest.
+      const c = ((this.flat && p.rim) || p.corners).map((q) =>
+        this.projectPoint(q),
+      );
       if (c.some((q) => q.d <= 0)) continue;
       ctx.beginPath();
       c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
