@@ -59,6 +59,7 @@ const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
 // plates nearer the camera are drawn barely bigger, so they line up.
 const FLAT_DIST = 40;
 const FLAT_MS = 700;
+const MORPH_MS = 900;
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
@@ -175,6 +176,11 @@ export class TreeCanvas3D {
   private dpr = 1;
   private frame = 0;
   private anim = 0;
+  // Between arrangements: the bands laid out, and while orchids move from
+  // one to the other, how far along they are and the plates being left.
+  private bands: number[][] = [];
+  private morph: { t: number; plates: Plate[] } | null = null;
+  private morphAnim = 0;
   // Seen from straight above (or along), the plates on top of each other,
   // from far enough that they line up; and the distance otherwise.
   private flat = false;
@@ -225,6 +231,7 @@ export class TreeCanvas3D {
   destroy() {
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.anim);
+    cancelAnimationFrame(this.morphAnim);
     clearTimeout(this.idle);
     this.resizeObserver.disconnect();
     const c = this.canvas;
@@ -241,7 +248,10 @@ export class TreeCanvas3D {
   // --- data ----------------------------------------------------------------
 
   setGraph(g: Graph, bands: number[][], orientation: Orientation) {
+    cancelAnimationFrame(this.morphAnim);
+    this.morph = null;
     this.g = g;
+    this.bands = bands;
     this.orientation = orientation;
     this.layOut(bands);
     if (this.flat && !this.canFlatten) this.setFlat(false, false);
@@ -250,6 +260,77 @@ export class TreeCanvas3D {
     this.pitch = view.pitch;
     if (this.lit) this.frameNodes(this.lit.nodes, false);
     else this.fit(false);
+  }
+
+  // Swaps the axes: generations down the stack and years outward, or years
+  // down it and generations outward. Each orchid keeps about the same
+  // angle in both, so it slides along the stack and in or out to its new
+  // place while the plates and rings it leaves fade into the new ones.
+  setArrangement(arrangement: Arrangement, animate = true) {
+    if (arrangement === this.arrangement) return;
+    this.arrangement = arrangement;
+    if (!this.g) return;
+    cancelAnimationFrame(this.morphAnim);
+    const from = {
+      x: this.wx,
+      y: this.wy,
+      z: this.wz,
+      plates: this.morph?.plates ?? this.plates,
+      baseDist: this.baseDist,
+      dist: this.dist,
+      ride: this.ride,
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+    };
+    this.layOut(this.bands);
+    if (this.flat && !this.canFlatten) this.setFlat(false, false);
+    // Where the camera ends up: the lineage, or the whole tree, framed
+    // from where it's seen now.
+    if (this.lit) this.frameNodes(this.lit.nodes, false);
+    else this.fit(false);
+    if (
+      !animate ||
+      !this.w ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      this.morph = null;
+      this.request();
+      return;
+    }
+    const to = {
+      x: this.wx.slice(),
+      y: this.wy.slice(),
+      z: this.wz.slice(),
+      baseDist: this.baseDist,
+      dist: this.dist,
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+    };
+    const n = this.g.n;
+    const start = performance.now();
+    const loglerp = (a: number, b: number, t: number) =>
+      Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * t);
+    const step = (now: number) => {
+      const t = ease(Math.min(1, (now - start) / MORPH_MS));
+      for (let i = 0; i < n; i++) {
+        this.wx[i] = from.x[i] + (to.x[i] - from.x[i]) * t;
+        this.wy[i] = from.y[i] + (to.y[i] - from.y[i]) * t;
+        this.wz[i] = from.z[i] + (to.z[i] - from.z[i]) * t;
+      }
+      this.baseDist = loglerp(from.baseDist, to.baseDist, t);
+      this.dist = loglerp(from.dist, to.dist, t);
+      this.zoom = loglerp(from.zoom, to.zoom, t);
+      this.panX = from.panX + (to.panX - from.panX) * t;
+      this.panY = from.panY + (to.panY - from.panY) * t;
+      this.ride = from.ride * (1 - t);
+      this.morph = t < 1 ? { t, plates: from.plates } : null;
+      this.touch();
+      this.draw();
+      if (t < 1) this.morphAnim = requestAnimationFrame(step);
+    };
+    this.morphAnim = requestAnimationFrame(step);
   }
 
   // Plates along the stack, the whole centred on the origin: by the
@@ -1138,13 +1219,28 @@ export class TreeCanvas3D {
     ctx.stroke(base);
 
     // Plates far to near, each veiling what's behind it, with its dots.
+    // Between arrangements, the plates being left fade out, without dots,
+    // as the new ones fade in, and rings and names wait.
+    const morph = this.morph;
     const order = this.plates
       .map((p) => ({ p, d: this.projectPoint(p.centre).d }))
       .sort((a, b) => b.d - a.d);
+    const layers = morph
+      ? [
+          ...order.map(({ p, d }) => ({ p, d, a: morph.t, old: false })),
+          ...morph.plates.map((p) => ({
+            p,
+            d: this.projectPoint(p.centre).d,
+            a: 1 - morph.t,
+            old: true,
+          })),
+        ].sort((a, b) => b.d - a.d)
+      : order.map(({ p, d }) => ({ p, d, a: 1, old: false }));
     const named: number[] = [];
     const plateFill = mixColor(theme.fg, theme.bg, 0.06);
     let ringsDrawn = false;
-    for (const { p } of order) {
+    for (const { p, a, old } of layers) {
+      if (old && p.bare) continue;
       if (p.bare) {
         this.dots(p.members, lit, named);
         continue;
@@ -1157,34 +1253,35 @@ export class TreeCanvas3D {
       // From the top, the plates are one disc: its outline and rings once,
       // under every dot, and no fills to grey it over.
       if (this.flat) {
-        if (!ringsDrawn) {
+        if (!ringsDrawn && !old) {
           ctx.globalAlpha = 0.25;
           ctx.lineWidth = 1;
           ctx.strokeStyle = theme.fg;
           ctx.stroke();
-          this.ringLines(p);
+          if (!morph) this.ringLines(p);
           ringsDrawn = true;
         }
         ctx.globalAlpha = 1;
-        this.dots(p.members, lit, named);
+        if (!old) this.dots(p.members, lit, named);
         continue;
       }
       // One fill: the background, tinted, over most of what's behind.
       ctx.fillStyle = plateFill;
-      ctx.globalAlpha = 0.57;
+      ctx.globalAlpha = 0.57 * a;
       ctx.fill();
-      ctx.globalAlpha = 0.25;
+      ctx.globalAlpha = 0.25 * a;
       ctx.lineWidth = 1;
       ctx.strokeStyle = theme.fg;
       ctx.stroke();
       // A tall stack's rings wait until it's still.
       if (
+        !morph &&
         (this.time || this.gens) &&
         !(this.interacting && this.plates.length > 8)
       )
         this.ringLines(p);
       ctx.globalAlpha = 1;
-      this.dots(p.members, lit, named);
+      if (!old) this.dots(p.members, lit, named);
     }
 
     // The lineage over everything.
@@ -1205,8 +1302,9 @@ export class TreeCanvas3D {
     this.ring(this.focus, 3);
     this.names(named);
     // From the top the plates' names would sit on top of each other.
-    if (this.flat || this.ortho > 0) this.nameBoxes.length = 0;
+    if (this.flat || this.ortho > 0 || morph) this.nameBoxes.length = 0;
     else this.plateNames(order.map((o) => o.p));
+    if (morph) return;
     if (this.time) this.yearTicks();
     if (this.gens) this.genTicks();
   }

@@ -56,22 +56,15 @@ const ORIENTATIONS: { value: Orientation; label: string; title: string }[] = [
   },
 ];
 
-type View = '3d-year' | 'strata' | 'family';
+type View = '3d' | 'family';
 
-const VIEW_NAMES: View[] = ['3d-year', 'strata', 'family'];
+const VIEW_NAMES: View[] = ['3d', 'family'];
 
 const VIEWS: { value: View; label: string; title: string }[] = [
   {
-    value: '3d-year',
-    label: '3D by year',
-    title:
-      'Stacked plates cut like a tree trunk: the oldest orchids in the middle, a ring for each year out to the newest',
-  },
-  {
-    value: 'strata',
-    label: 'Strata',
-    title:
-      'Time down the stack in strata, oldest first; on each, a ring for each generation, species in the middle',
+    value: '3d',
+    label: '3D',
+    title: 'Every orchid once, in a stack of discs',
   },
   {
     value: 'family',
@@ -81,11 +74,30 @@ const VIEWS: { value: View; label: string; title: string }[] = [
   },
 ];
 
+// What runs down the 3D stack; the other is rings on each disc.
+type Stack = 'generation' | 'year';
+
+const STACKS: { value: Stack; label: string; title: string }[] = [
+  {
+    value: 'generation',
+    label: 'By generation',
+    title:
+      'A disc for each generation, cut like a tree trunk: a ring for each year, the oldest in the middle',
+  },
+  {
+    value: 'year',
+    label: 'By year',
+    title:
+      'Time down the stack in strata, oldest first; on each, a ring for each generation, species in the middle',
+  },
+];
+
 // The URL keeps the view and orientation, so a link opens the tree as it
 // was shared. Defaults are left out.
 const PARAMS = {
   orientation: 'layout',
   view: 'view',
+  stack: 'stack',
   orchid: 'id',
   flat: 'flat',
 };
@@ -172,7 +184,10 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const theme = THEMES[useResolvedTheme()];
 
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
-  const [view, setView] = React.useState<View>('3d-year');
+  const [view, setView] = React.useState<View>('3d');
+  const [stack, setStack] = React.useState<Stack>('generation');
+  const stackRef = React.useRef(stack);
+  stackRef.current = stack;
   const [flat, setFlat] = React.useState(false);
   const flatRef = React.useRef(flat);
   flatRef.current = flat;
@@ -200,9 +215,22 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
     const v = params.get(PARAMS.view);
     if (VIEW_NAMES.includes(v as View)) setView(v as View);
-    // Views since retired (3d, timeline, boxes, dots) open the default.
-    else if (v !== null) setParam(PARAMS.view, null);
-    if (params.get(PARAMS.flat) === '1') setFlat(true);
+    else if (v !== null) {
+      // Views since merged into 3D (3d-year, strata) or retired (timeline,
+      // boxes, dots) open 3D, the way they were if they still can.
+      setParam(PARAMS.view, null);
+      if (v === 'strata') setParam(PARAMS.stack, 'year');
+    }
+    // The refs too: the renderer, made in an effect below on this same
+    // first pass, starts the way the URL says.
+    if (v === 'strata' || params.get(PARAMS.stack) === 'year') {
+      stackRef.current = 'year';
+      setStack('year');
+    }
+    if (params.get(PARAMS.flat) === '1') {
+      flatRef.current = true;
+      setFlat(true);
+    }
   }, []);
   // After reading it above, so the first render doesn't wipe it.
   React.useEffect(() => setParam(PARAMS.flat, flat ? '1' : null), [flat]);
@@ -214,7 +242,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const changeView = (value: View) => {
     setView(value);
-    setParam(PARAMS.view, value === '3d-year' ? null : value);
+    setParam(PARAMS.view, value === '3d' ? null : value);
+  };
+
+  const changeStack = (value: Stack) => {
+    setStack(value);
+    setParam(PARAMS.stack, value === 'generation' ? null : value);
   };
 
   // A renderer for the view, on the same canvas.
@@ -233,7 +266,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         : new TreeCanvas3D(
             canvas,
             callbacks,
-            view === 'strata' ? 'strata' : 'date',
+            stackRef.current === 'year' ? 'strata' : 'date',
           );
     // The top view lasts until it's turned off, across views and visits.
     if (flatRef.current) next.setFlat(true, false);
@@ -241,6 +274,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setHovered(null);
     return () => next.destroy();
   }, [view]);
+
+  // Turning the axes moves every orchid to its place in the other.
+  React.useEffect(() => {
+    if (tree instanceof TreeCanvas3D)
+      tree.setArrangement(stack === 'year' ? 'strata' : 'date');
+  }, [tree, stack]);
 
   // Theme and lineage first, so a new layout can frame the lineage.
   React.useEffect(() => tree?.setTheme(theme), [tree, theme]);
@@ -292,7 +331,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   // What the stack is made of, for the help and the top-view button.
   const [layer, layers] =
-    view === 'strata' ? ['stratum', 'strata'] : ['generation', 'generations'];
+    stack === 'year' ? ['stratum', 'strata'] : ['generation', 'generations'];
 
   const toggleFlat = () => {
     tree?.setFlat(!flat);
@@ -346,6 +385,14 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               value={view}
               onChange={changeView}
             />
+            {view === '3d' && (
+              <Segmented<Stack>
+                label='Down the stack'
+                options={STACKS}
+                value={stack}
+                onChange={changeStack}
+              />
+            )}
             <Segmented<Orientation>
               label='Orientation'
               options={ORIENTATIONS}
@@ -380,9 +427,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
                     ? 'from another genus'
                     : 'we can’t identify'
               }, drawn hollow.`}
-            {view === '3d-year' &&
+            {view === '3d' &&
+              stack === 'generation' &&
               ' Like the rings of a tree, each plate has the oldest orchids in the middle and the newest at the edge, a ring for each year and a darker one every five; species and others with no date fill the centre.'}
-            {view === 'strata' &&
+            {view === '3d' &&
+              stack === 'year' &&
               ' Here time runs down the stack in strata of a span of years each (a decade, or more or less as the genus’s history needs), oldest at the top (or left), each orchid at the year it was registered; species and others with no date make the first. On each stratum the rings are generations: species in the middle, each generation a ring further out.'}
             {view === 'family'
               ? ' Drag to move it, scroll or pinch to zoom.'
