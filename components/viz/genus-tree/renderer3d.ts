@@ -49,6 +49,9 @@ const MAX_NAMES = 600;
 // The lineage is named when it's no bigger than this.
 const MAX_LINEAGE_NAMES = 80;
 const MAX_ZOOM = 40;
+// Dots stop growing past this zoom, so at the closest they're half the
+// size; the room between them keeps growing.
+const MAX_DOT_ZOOM = MAX_ZOOM / 2;
 const MAX_FIT = 12;
 
 const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
@@ -1581,7 +1584,7 @@ export class TreeCanvas3D {
         }
         if (
           named &&
-          this.dot * ss[i] >= MIN_NAMED_DOT &&
+          2 * this.dotR(i) >= MIN_NAMED_DOT &&
           named.length < MAX_NAMES
         )
           named.push(i);
@@ -1611,7 +1614,7 @@ export class TreeCanvas3D {
 
   // A dot's radius on screen, in pixels.
   private dotR(i: number) {
-    return (this.dot / 2) * this.ss[i];
+    return (this.dot / 2) * this.ss[i] * Math.min(1, MAX_DOT_ZOOM / this.zoom);
   }
 
   private ring(i: number, width: number) {
