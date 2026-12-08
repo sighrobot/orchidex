@@ -41,32 +41,14 @@
   color: t.fg(0.7);
 }
 
-// The tree, and the selected orchid's card over its top left corner (on
-// phones, above it).
-.stage {
-  position: relative;
-}
-
+// The selected orchid's or person's card, above the tree.
 .card {
-  position: absolute;
-  z-index: 1;
-  top: 12px;
-  left: 12px;
-  width: min(380px, calc(100% - 84px));
+  position: relative;
+  max-width: 640px;
+  margin-bottom: 8px;
   padding: 12px 36px 12px 14px;
   border: 1px solid t.fg(0.12);
   border-radius: 8px;
-  background: t.bg();
-  box-shadow: 0 2px 12px t.fg(0.08);
-
-  @media (max-width: 520px) {
-    position: relative;
-    top: 0;
-    left: 0;
-    width: auto;
-    margin-bottom: 8px;
-    box-shadow: none;
-  }
 }
 
 .cardClose {

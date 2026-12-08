@@ -201,8 +201,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const colorBy =
     colorPick && colorOptions.includes(colorPick) ? colorPick : colorDefault;
   const colors = React.useMemo(
-    () => coloring(graph, colorBy, themeName),
-    [graph, colorBy, themeName],
+    () => coloring(graph, colorBy),
+    [graph, colorBy],
   );
   const changeColorBy = (value: ColorBy) => {
     setColorPick(value);
@@ -502,7 +502,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         <ul className={style.legend}>
           {colors.key.map((k) => (
             <li key={k.label} title={k.title}>
-              <span className={style.swatch} style={{ background: k.color }} />
+              {k.color && (
+                <span
+                  className={style.swatch}
+                  style={{ background: k.color }}
+                />
+              )}
               {k.person !== undefined ? (
                 // A person's name highlights their orchids.
                 <button
@@ -534,8 +539,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         </ul>
       </div>
 
-      {/* Over the tree's corner; on phones, above it. */}
-      <div className={style.stage}>
+      {/* Above the tree. */}
+      <div>
         {/* The selected orchid's card, as in Orchidex's lists, with what
           the tree adds. */}
         {selected !== null && selectedLit && (

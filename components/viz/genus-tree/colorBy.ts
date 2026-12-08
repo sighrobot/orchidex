@@ -1,9 +1,11 @@
+import { KINDS as DOMINANCE } from 'components/viz/dominance/kinds';
+
 import { KIND_COLORS } from './draw';
 import type { Graph } from './graph';
 
 // What the genus tree's dots are coloured by: Orchidex's kind colours, or
-// genus, registrant or originator, each its few largest in a colour of its
-// own and the rest grey. Genus only for trees with orchids of other genera.
+// genus, registrant or originator in the dominance charts' palettes. Genus
+// only for trees with orchids of other genera.
 export type ColorBy = 'kind' | 'genus' | 'registrant' | 'originator';
 
 export const COLOR_BY_LABELS: Record<ColorBy, string> = {
@@ -13,15 +15,13 @@ export const COLOR_BY_LABELS: Record<ColorBy, string> = {
   originator: 'Originator',
 };
 
-// Checked as a categorical palette for every pair, since any dot can sit
-// beside any other, in each theme; kept apart from the seed parent's pink
-// and the pollen parent's orange. More than three can't all be told apart,
-// so the rest share the grey.
-const SERIES = {
-  light: ['#257de0', '#00b894', '#ec4647'],
-  dark: ['#338ced', '#00a888', '#eb6263'],
-};
-const OTHER = '#97999a';
+// Genus, registrant and originator take the dominance charts' colors: each
+// group the color at its rank in the tree, by orchids, cycling. Orchids
+// with none (species have no registrant) are grey.
+const NONE = '#97999a';
+
+// Legend entries before "and N more".
+const MAX_KEYS = 6;
 
 // Kinds as the rest of Orchidex shows them; 'hybrid' with complex.
 const KIND_KEY = [
@@ -33,7 +33,8 @@ const KIND_KEY = [
 
 export type ColorKey = {
   label: string;
-  color: string;
+  // None for the note on the rest, whose colors repeat.
+  color?: string;
   italic?: boolean;
   // The names a grey swatch stands for.
   title?: string;
@@ -62,11 +63,7 @@ const listed = (names: string[]) =>
     ? `${names.slice(0, MAX_LISTED).join(', ')} and ${names.length - MAX_LISTED} more`
     : names.join(', ');
 
-export function coloring(
-  g: Graph,
-  by: ColorBy,
-  theme: 'light' | 'dark',
-): Coloring {
+export function coloring(g: Graph, by: ColorBy): Coloring {
   if (by === 'kind') {
     return {
       // KINDS' order, with 'hybrid' (last) folded into complex.
@@ -85,6 +82,7 @@ export function coloring(
       : by === 'registrant'
         ? [g.registrantOf, g.people]
         : [g.originatorOf, g.people];
+  const colors = DOMINANCE[by].palette;
 
   const counts = new Map<number, number>();
   for (let i = 0; i < g.n; i++)
@@ -96,47 +94,38 @@ export function coloring(
       counts.get(b)! - counts.get(a)! ||
       a - b,
   );
-  const series = SERIES[theme];
-  const top = order.slice(0, series.length);
-  const rest = order.slice(series.length);
-
-  const place = new Map(top.map((c, k) => [c, k]));
-  const other = top.length;
+  const rank = new Map(order.map((c, k) => [c, k]));
+  // One palette entry per color, the last for orchids with none.
+  const none = colors.length;
   const groupOf = new Uint8Array(g.n);
   let unknown = 0;
   for (let i = 0; i < g.n; i++) {
-    groupOf[i] = place.get(of[i]) ?? other;
-    if (of[i] < 0) unknown++;
+    const k = rank.get(of[i]);
+    groupOf[i] = k === undefined ? none : k % colors.length;
+    if (k === undefined) unknown++;
   }
 
   const nameOf = (c: number) =>
     names[c] === 'na' ? 'Genus unknown' : (names[c] ?? '');
-  const key: ColorKey[] = top.map((c, k) => ({
+  const key: ColorKey[] = order.slice(0, MAX_KEYS).map((c, k) => ({
     label: nameOf(c),
-    color: series[k],
+    color: colors[k % colors.length],
     italic: by === 'genus' && names[c] !== 'na',
     person: by === 'genus' ? undefined : c,
   }));
-  if (rest.length || unknown) {
-    const noun = by === 'genus' ? ['genus', 'genera'] : ['other', 'others'];
-    const parts: string[] = [];
-    if (rest.length)
-      parts.push(
-        by === 'genus'
-          ? `${rest.length} more ${rest.length === 1 ? noun[0] : noun[1]}`
-          : `${rest.length} ${rest.length === 1 ? noun[0] : noun[1]}`,
-      );
-    if (unknown)
-      parts.push(
-        by === 'genus'
-          ? 'genus unknown'
-          : `no ${COLOR_BY_LABELS[by].toLowerCase()}`,
-      );
+  const rest = order.slice(MAX_KEYS);
+  if (rest.length)
     key.push({
-      label: parts.join(', '),
-      color: OTHER,
-      title: rest.length ? listed(rest.map(nameOf)) : undefined,
+      label: `and ${rest.length} more`,
+      title: listed(rest.map(nameOf)),
     });
-  }
-  return { groupOf, palette: [...series.slice(0, top.length), OTHER], key };
+  if (unknown)
+    key.push({
+      label:
+        by === 'genus'
+          ? 'Genus unknown'
+          : `No ${COLOR_BY_LABELS[by].toLowerCase()}`,
+      color: NONE,
+    });
+  return { groupOf, palette: [...colors, NONE], key };
 }
