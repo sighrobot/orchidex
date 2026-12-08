@@ -66,6 +66,8 @@ const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
 const FLAT_DIST = 40;
 const FLAT_MS = 700;
 const MORPH_MS = 900;
+// A new lineage or highlight fades in over the last.
+const FADE_MS = 280;
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
@@ -167,6 +169,11 @@ export class TreeCanvas3D {
   private theme: Theme = { fg: '#000', bg: '#fff' };
   private fontFamily = 'sans-serif';
   private lit: Lineage | null = null;
+  // While a new lineage fades in: the last one, and when it started; and
+  // the canvas the new one is drawn on to be laid over the last.
+  private fade: { lit: Lineage | null; focus: number; start: number } | null =
+    null;
+  private ghost: HTMLCanvasElement | null = null;
   private colors: { groupOf: Uint8Array; palette: string[] } | null = null;
   private focus = -1;
   private hover = -1;
@@ -823,8 +830,16 @@ export class TreeCanvas3D {
   }
 
   setLineage(lit: Lineage | null, focus: number) {
+    const next = lit ? focus : -1;
+    if (lit === this.lit && next === this.focus) return;
+    this.fade =
+      this.g &&
+      this.w &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? { lit: this.lit, focus: this.focus, start: performance.now() }
+        : null;
     this.lit = lit;
-    this.focus = lit ? focus : -1;
+    this.focus = next;
     this.request();
   }
 
@@ -1285,10 +1300,51 @@ export class TreeCanvas3D {
     });
   }
 
+  // The frame; while a lineage fades in, the last one's, with the new one
+  // laid over it more each frame. Both on the background, so the parts
+  // they share stay as they are.
   draw() {
+    const fade = this.fade;
+    const t = fade ? (performance.now() - fade.start) / FADE_MS : 1;
+    if (!fade || t >= 1 || !this.g || !this.w) {
+      this.fade = null;
+      this.render(false);
+      return;
+    }
+    const { canvas, ctx } = this;
+    const ghost = (this.ghost ??= document.createElement('canvas'));
+    if (ghost.width !== canvas.width || ghost.height !== canvas.height) {
+      ghost.width = canvas.width;
+      ghost.height = canvas.height;
+    }
+    const lit = this.lit;
+    const focus = this.focus;
+    this.lit = fade.lit;
+    this.focus = fade.focus;
+    this.render(true);
+    this.lit = lit;
+    this.focus = focus;
+    this.ctx = ghost.getContext('2d')!;
+    try {
+      this.render(true);
+    } finally {
+      this.ctx = ctx;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = ease(t);
+    ctx.drawImage(ghost, 0, 0);
+    ctx.globalAlpha = 1;
+    this.request();
+  }
+
+  private render(opaque: boolean) {
     const { ctx, g, dpr, theme, w, h } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (opaque) {
+      ctx.fillStyle = theme.bg;
+      ctx.fillRect(0, 0, w, h);
+    }
     if (!g || !w || !h) return;
     this.project();
     const { sx, sy, sd, ss } = this;
