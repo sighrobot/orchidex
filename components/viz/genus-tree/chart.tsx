@@ -242,6 +242,28 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     [graph, selected],
   );
   const lit = selectedLit ?? personLit;
+  const fitLabel =
+    selected !== null
+      ? 'Fit the lineage'
+      : personLit
+        ? `Fit ${person}'s orchids`
+        : 'Show the whole tree';
+
+  // Settings carried over from another genus that don't fit this tree
+  // leave the URL once it's loaded: a person with no orchids in it, or
+  // genus colours in a tree of one genus. The rest stay.
+  React.useEffect(() => {
+    if (!data) return;
+    if (person !== null && personIndex < 0) {
+      setPerson(null);
+      setParam(PARAMS.person, null);
+    }
+    if (colorPick && !colorOptions.includes(colorPick)) {
+      setColorPick(null);
+      setParam(PARAMS.color, null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, graph, person, colorPick]);
 
   // The settings from the URL, once on arrival.
   React.useEffect(() => {
@@ -279,13 +301,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setPerson(name);
     setParam(PARAMS.person, name);
     if (name !== null) setSelected(null);
-    // The role and ancestors go with the person: a new one starts afresh.
-    if (name === null) {
-      setRole('either');
-      setParam(PARAMS.role, null);
-      setWithAncestors(false);
-      setParam(PARAMS.ancestors, null);
-    }
   };
   const changeRole = (value: PersonRole) => {
     setRole(value);
@@ -362,7 +377,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const restored = React.useRef(false);
   React.useEffect(() => {
     if (!data || !tree) return;
-    const fromUrl = (animate: boolean) => {
+    const fromUrl = () => {
       const id = new URLSearchParams(window.location.search).get(PARAMS.orchid);
       const i = id === null ? -1 : graph.ids.indexOf(id);
       if (i < 0) {
@@ -371,14 +386,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         return;
       }
       setSelected(i);
-      setHovered(null);
-      tree.frameNodes(lineage(graph, i).nodes, animate);
     };
     if (!restored.current) {
       restored.current = true;
-      fromUrl(false);
+      fromUrl();
     }
-    const onPop = () => fromUrl(true);
+    const onPop = () => fromUrl();
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [tree, data, graph]);
@@ -402,14 +415,9 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     tree?.setFlat(!flat);
   };
 
-  // Picking an orchid, in the tree or the search, lights its lineage,
-  // frames it and names it in the search.
-  const find = (i: number) => {
-    setSelected(i);
-    // The view moves: a name shown under the pointer would be left behind.
-    setHovered(null);
-    tree?.frameNodes(lineage(graph, i).nodes);
-  };
+  // Picking an orchid, in the tree or the search, lights its lineage and
+  // names it in the search. The view stays; the fit button frames it.
+  const find = (i: number) => setSelected(i);
   const select = React.useRef<(i: number | null) => void>(() => {});
   select.current = (i) => (i === null ? setSelected(null) : find(i));
 
@@ -436,6 +444,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
           <GenusInput
             value={genus.toLowerCase()}
             basePath='/learn/genus-tree'
+            keepParams
           />
         }
         search={
@@ -701,8 +710,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             <Button
               variant='outline'
               size='icon'
-              aria-label='Show the whole tree'
-              title='Show the whole tree'
+              aria-label={fitLabel}
+              title={fitLabel}
               onClick={() => tree?.fit()}
             >
               <Maximize />

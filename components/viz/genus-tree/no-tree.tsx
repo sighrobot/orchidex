@@ -28,6 +28,7 @@ export default function NoTree({
           <GenusInput
             value={genus.toLowerCase()}
             basePath='/learn/genus-tree'
+            keepParams
           />
         }
       />

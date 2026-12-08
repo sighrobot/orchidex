@@ -263,8 +263,7 @@ export class TreeCanvas3D {
     const view = this.flat ? this.topView() : this.sideView();
     this.yaw = view.yaw;
     this.pitch = view.pitch;
-    if (this.lit) this.frameNodes(this.lit.nodes, false);
-    else this.fit(false);
+    this.reframe();
   }
 
   // Swaps the axes: generations down the stack and years outward, or years
@@ -291,10 +290,8 @@ export class TreeCanvas3D {
     };
     this.layOut(this.bands);
     if (this.flat && !this.canFlatten) this.setFlat(false, false);
-    // Where the camera ends up: the lineage, or the whole tree, framed
-    // from where it's seen now.
-    if (this.lit) this.frameNodes(this.lit.nodes, false);
-    else this.fit(false);
+    // Where the camera ends up, from where it's seen now.
+    this.reframe();
     if (
       !animate ||
       !this.w ||
@@ -783,12 +780,26 @@ export class TreeCanvas3D {
     return (this.zoom * this.focal) / this.dist;
   }
 
-  // Frames the whole tree as it's seen from the current angle.
+  // Frames what's lit, a lineage or a person's orchids, or else the whole
+  // tree, as it's seen from the current angle.
   fit(animate = true) {
+    if (this.lit) this.frameNodes(this.lit.nodes, animate);
+    else this.fitAll(animate);
+  }
+
+  // Frames the whole tree; zooming out stops a little past it.
+  private fitAll(animate: boolean) {
     if (!this.g || !this.w) return;
     const all = new Uint8Array(this.g.n).fill(1);
     const z = this.frameNodes(all, animate, 1.6);
     if (z) this.minZoom = z * 0.3;
+  }
+
+  // After the layout or the angle changes: the whole tree, or a person's
+  // orchids. A selected orchid doesn't move the view; fit() frames it.
+  private reframe() {
+    this.fitAll(false);
+    if (this.lit && this.focus < 0) this.frameNodes(this.lit.nodes, false);
   }
 
   zoomBy(factor: number) {
@@ -887,8 +898,7 @@ export class TreeCanvas3D {
     this.zoom = 1;
     this.panX = 0;
     this.panY = 0;
-    const nodes = this.lit?.nodes ?? new Uint8Array(this.g.n).fill(1);
-    this.frameNodes(nodes, false, this.lit ? MAX_FIT : 1.6);
+    this.reframe();
     const end = {
       ...to,
       ride: 0,
@@ -1014,7 +1024,7 @@ export class TreeCanvas3D {
     this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
-    if (first && this.g) this.fit(false);
+    if (first && this.g) this.reframe();
     else this.draw();
   }
 
