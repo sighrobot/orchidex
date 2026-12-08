@@ -1521,12 +1521,10 @@ export class TreeCanvas3D {
     const { ctx, sx, sy, sd, ss, w, h } = this;
     const g = this.g!;
     if (lit) members = members.filter((i) => lit.nodes[i]);
-    // By kind, or with more than one genus, by genus: the first, the
-    // second, then the crosses between them in one colour.
-    const byGenus = g.genera.length > 1;
-    const groups = byGenus ? GENUS_COLORS : KINDS.map((k) => KIND_COLORS[k]);
+    // By kind, or in a tree of several genera, by genus.
+    const groups = g.mixed ? GENUS_COLORS : KINDS.map((k) => KIND_COLORS[k]);
     const groupOf = (i: number) =>
-      byGenus ? Math.min(g.genusOf[i], GENUS_COLORS.length - 1) : g.kinds[i];
+      g.mixed ? Math.min(g.genusOf[i], GENUS_COLORS.length - 1) : g.kinds[i];
     groups.forEach((color, ki) => {
       const path = new Path2D();
       let any = false;
@@ -1633,7 +1631,7 @@ export class TreeCanvas3D {
       ctx.font = `${italic ? 'italic ' : ''}11px ${this.fontFamily}`;
       for (const i of list) {
         if (g.kinds[i] <= 1 !== italic || this.sd[i] <= 0) continue;
-        const text = fitText(ctx, g.epithets[i], 140);
+        const text = fitText(ctx, g.names[i], g.mixed ? 180 : 140);
         const x = sx[i] + Math.max(3, this.dotR(i)) + 4;
         const tw = ctx.measureText(text).width;
         if (!free(x, sy[i] - 7, x + tw, sy[i] + 7)) continue;

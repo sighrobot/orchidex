@@ -1,14 +1,16 @@
-import type {
-  GenusTreeEdge,
-  GenusTreeForeign,
-  GenusTreeNode,
-} from 'lib/genusTree';
+import type { GenusTreeEdge, GenusTreeNode } from 'lib/genusTree';
 import type { Kind } from 'lib/types';
 
 // A genus tree in arrays indexed by node, for the layout and the canvas:
 // nodes 0..n-1, edges 0..m-1 (parent → child), and each node's parents and
 // children in compressed rows (`parentStart[i]` to `parentStart[i + 1]` in
 // `parentList`, and likewise for children).
+
+// A genus counts as made of others, its dots coloured by genus and every
+// name given with its genus, when at least this share of its tree is from
+// other genera: a hybrid genus (Cycnodes, of Cycnoches and Mormodes) rather
+// than one with a few strays (Phalaenopsis's handful of odd records).
+const MIXED_SHARE = 0.1;
 
 export const KINDS: Kind[] = [
   'species',
@@ -23,16 +25,17 @@ export type Graph = {
   m: number;
   ids: string[];
   epithets: string[];
+  // As shown: with the genus where it's needed (see `mixed`).
+  names: string[];
   kinds: Uint8Array; // index into KINDS
   years: (number | null)[];
-  // Why a hybrid is short of a parent in the genus (SEED_OUTSIDE etc.).
+  // Why a hybrid is short of a parent (SEED_UNKNOWN etc.).
   flags: Uint8Array;
-  // Each orchid's genus, as its place in `genera`.
+  // Each orchid's genus, by its place in `genera`: 0 is the tree's genus.
   genusOf: Uint8Array;
-  // The genera drawn: one, or a pair and the genera of their crosses.
   genera: string[];
-  // Parents from other genera, by child: [seed, genus, epithet].
-  foreign: Map<number, [boolean, string, string][]>;
+  // Whether a good share of the tree is from other genera (MIXED_SHARE).
+  mixed: boolean;
   edgeParent: Int32Array;
   edgeChild: Int32Array;
   edgeSeed: Uint8Array; // 1 seed, 0 pollen
@@ -46,10 +49,9 @@ export type Graph = {
 export function buildGraph(
   nodes: GenusTreeNode[],
   edges: GenusTreeEdge[],
-  foreignParents: GenusTreeForeign[] = [],
   genera: string[] = [],
 ): Graph {
-  // Orchids with no link to another in the genus are left out: they'd sit
+  // Orchids with no link to another in the tree are left out: they'd sit
   // alone, joined to nothing. The rest are numbered afresh.
   const linked = edges.filter(
     ([p, c]) =>
@@ -67,9 +69,6 @@ export function buildGraph(
   const kept = linked.map(
     ([p, c, seed]) => [renumber[p], renumber[c], seed] as GenusTreeEdge,
   );
-  foreignParents = foreignParents
-    .filter(([c]) => renumber[c] >= 0)
-    .map(([c, ...rest]) => [renumber[c], ...rest] as GenusTreeForeign);
 
   const n = nodes.length;
   const indexOf = new Map<string, number>();
@@ -85,11 +84,20 @@ export function buildGraph(
     edgeSeed[e] = seed ? 1 : 0;
   });
 
-  const foreign = new Map<number, [boolean, string, string][]>();
-  for (const [c, seed, genus, epithet] of foreignParents) {
-    if (!foreign.has(c)) foreign.set(c, []);
-    foreign.get(c)!.push([!!seed, genus, epithet]);
-  }
+  const genusOf = Uint8Array.from(nodes, ([, , , , , gi]) =>
+    Math.min(255, Math.max(0, gi ?? 0)),
+  );
+  let others = 0;
+  for (let i = 0; i < n; i++) if (genusOf[i]) others++;
+  const mixed = n > 0 && others / n >= MIXED_SHARE;
+  // Orchids of other genera always carry their genus; in a mixed tree, all
+  // do. An unknown genus ('na') is left off.
+  const names = nodes.map(([, epithet], i) => {
+    const genus = genera[genusOf[i]];
+    return (mixed || genusOf[i]) && genus && genus !== 'na'
+      ? `${genus} ${epithet}`
+      : epithet;
+  });
 
   const rows = (key: Int32Array) => {
     const start = new Int32Array(n + 1);
@@ -108,12 +116,13 @@ export function buildGraph(
     m,
     ids: nodes.map(([id]) => id),
     epithets: nodes.map(([, e]) => e),
+    names,
     kinds: Uint8Array.from(nodes, ([, , k]) => Math.max(0, KINDS.indexOf(k))),
     years: nodes.map(([, , , y]) => y),
     flags: Uint8Array.from(nodes, ([, , , , f]) => f ?? 0),
-    genusOf: Uint8Array.from(nodes, ([, , , , , gi]) => Math.max(0, gi ?? 0)),
+    genusOf,
     genera,
-    foreign,
+    mixed,
     edgeParent,
     edgeChild,
     edgeSeed,
