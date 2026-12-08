@@ -3,7 +3,6 @@ import type { Orientation } from './layout';
 import {
   EDGE_ALPHA,
   fitText,
-  GENUS_COLORS,
   KIND_COLORS,
   mixColor,
   POLLEN_COLOR,
@@ -143,6 +142,7 @@ export class TreeCanvas3D {
   private theme: Theme = { fg: '#000', bg: '#fff' };
   private fontFamily = 'sans-serif';
   private lit: Lineage | null = null;
+  private colors: { groupOf: Uint8Array; palette: string[] } | null = null;
   private focus = -1;
   private hover = -1;
 
@@ -716,6 +716,13 @@ export class TreeCanvas3D {
     )
       out.push(y);
     return out;
+  }
+
+  // Each orchid's colour, by its place in `palette`. Until it's given for
+  // the graph drawn, by kind.
+  setColors(groupOf: Uint8Array, palette: string[]) {
+    this.colors = { groupOf, palette };
+    this.request();
   }
 
   setTheme(theme: Theme) {
@@ -1515,21 +1522,20 @@ export class TreeCanvas3D {
     for (const [text, r] of labels) label(text, r);
   }
 
-  // Dots, one path per kind; those outside the lineage faded. Big enough
+  // Dots, one path per colour; those outside the lineage faded. Big enough
   // dots are added to `named`.
   private dots(members: number[], lit: Lineage | null, named: number[] | null) {
     const { ctx, sx, sy, sd, ss, w, h } = this;
     const g = this.g!;
     if (lit) members = members.filter((i) => lit.nodes[i]);
-    // By kind, or in a tree of several genera, by genus.
-    const groups = g.mixed ? GENUS_COLORS : KINDS.map((k) => KIND_COLORS[k]);
-    const groupOf = (i: number) =>
-      g.mixed ? Math.min(g.genusOf[i], GENUS_COLORS.length - 1) : g.kinds[i];
+    const set = this.colors?.groupOf.length === g.n ? this.colors : null;
+    const groups = set?.palette ?? KINDS.map((k) => KIND_COLORS[k]);
+    const groupOf = set?.groupOf ?? g.kinds;
     groups.forEach((color, ki) => {
       const path = new Path2D();
       let any = false;
       for (const i of members) {
-        if (groupOf(i) !== ki || sd[i] <= 0) continue;
+        if (groupOf[i] !== ki || sd[i] <= 0) continue;
         const r = this.dotR(i);
         if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r)
           continue;

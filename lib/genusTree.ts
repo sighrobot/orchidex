@@ -11,12 +11,15 @@ export const SEED_UNKNOWN = 4; // no resolved seed parent
 export const POLLEN_UNKNOWN = 8;
 
 // One orchid in a genus tree: [id, epithet, kind, year registered or null,
-// flags as above, its genus's place in `genera`].
+// flags as above, its genus's place in `genera`, its registrant's and its
+// originator's places in `people` (-1 for none)].
 export type GenusTreeNode = [
   string,
   string,
   Kind,
   number | null,
+  number,
+  number,
   number,
   number,
 ];
@@ -46,4 +49,6 @@ export type GenusTreeData = GenusTreeStats & {
   // The genera of those orchids: the genus, then the rest, most orchids
   // first.
   genera: string[];
+  // Registrants and originators, by name.
+  people: string[];
 };

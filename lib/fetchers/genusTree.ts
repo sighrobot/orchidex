@@ -54,7 +54,9 @@ const STATS_SQL = `WITH ${PARENT_LINKS} SELECT ${STATS} FROM fl`;
 // looks its orchids' parents up one by one (the LATERAL), which the
 // planner otherwise does by joining every link in the table each time.
 // Nodes are numbered in id order, links by those numbers; genera are
-// numbered the genus first, then most orchids first.
+// numbered the genus first, then most orchids first; registrants and
+// originators by their place in one list of names (natural hybrids' and
+// species' left out, as -1).
 const GRAPH_SQL = `
   WITH RECURSIVE ${PARENT_LINKS},
   anc(id) AS (
@@ -82,7 +84,7 @@ const GRAPH_SQL = `
     SELECT id FROM hy UNION SELECT parent_id FROM ed UNION SELECT child_id FROM ed
   ),
   nd AS MATERIALIZED (
-    SELECT n.id, n.epithet, n.kind, n.genus,
+    SELECT n.id, n.epithet, n.kind, n.genus, n.registrant_name, n.originator_name,
       extract(year FROM n.registered_on)::int AS y,
       CASE WHEN n.source = 'rhs' AND n.kind IN ('primary', 'complex', 'hybrid')
         THEN CASE WHEN coalesce(has.seed, false) THEN 0 ELSE ${SEED_UNKNOWN} END
@@ -95,12 +97,25 @@ const GRAPH_SQL = `
     SELECT genus,
       (row_number() OVER (ORDER BY genus <> $1, count(*) DESC, genus))::int - 1 AS gi
     FROM nd GROUP BY genus
+  ),
+  pp AS (
+    SELECT name, (row_number() OVER (ORDER BY name))::int - 1 AS pi
+    FROM (
+      SELECT registrant_name AS name FROM nd
+      UNION SELECT originator_name FROM nd
+    ) t
+    WHERE name NOT IN ('', 'O/U') AND name NOT ILIKE '%natural hybrid%'
   )
   SELECT
     (SELECT row_to_json(s) FROM (SELECT ${STATS} FROM fl) s) AS stats,
     (SELECT coalesce(json_agg(genus ORDER BY gi), '[]') FROM gs) AS genera,
-    (SELECT coalesce(json_agg(json_build_array(id, epithet, kind, y, flags, gi)
-      ORDER BY ix), '[]') FROM nd JOIN gs USING (genus)) AS nodes,
+    (SELECT coalesce(json_agg(name ORDER BY pi), '[]') FROM pp) AS people,
+    (SELECT coalesce(json_agg(json_build_array(id, epithet, kind, y, flags, gi,
+      coalesce(r.pi, -1), coalesce(o.pi, -1)) ORDER BY ix), '[]')
+      FROM nd JOIN gs USING (genus)
+      LEFT JOIN pp r ON r.name = nd.registrant_name
+      LEFT JOIN pp o ON o.name = nd.originator_name
+    ) AS nodes,
     (SELECT coalesce(json_agg(json_build_array(a.ix, b.ix,
       CASE WHEN ed.role = 'seed' THEN 1 ELSE 0 END)), '[]')
       FROM ed JOIN nd a ON a.id = ed.parent_id JOIN nd b ON b.id = ed.child_id
@@ -125,6 +140,7 @@ export async function fetchGenusTree(rawGenus: string): Promise<GenusTreeData> {
   const [row] = (await queryOrThrow(GRAPH_SQL, [genus])) as unknown as {
     stats: Omit<GenusTreeStats, 'genus'>;
     genera: string[];
+    people: string[];
     nodes: GenusTreeNode[];
     edges: GenusTreeEdge[];
   }[];
@@ -132,6 +148,7 @@ export async function fetchGenusTree(rawGenus: string): Promise<GenusTreeData> {
     genus,
     ...row.stats,
     genera: row.genera,
+    people: row.people,
     nodes: row.nodes,
     edges: row.edges,
   };

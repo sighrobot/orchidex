@@ -28,24 +28,84 @@
 .bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 24px;
+  align-items: center;
+  gap: 8px 20px;
   margin: 12px 0 8px;
 }
 
-.selection {
+.colorBy {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  margin: 0;
+  align-items: center;
+  gap: 8px;
   font-size: 13px;
   color: t.fg(0.7);
 }
 
-.open {
-  color: t.fg();
-  text-decoration: underline;
+// The tree, and the selected orchid's card over its top left corner (on
+// phones, above it).
+.stage {
+  position: relative;
+}
+
+.card {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
+  width: min(380px, calc(100% - 84px));
+  padding: 12px 36px 12px 14px;
+  border: 1px solid t.fg(0.12);
+  border-radius: 8px;
+  background: t.bg();
+  box-shadow: 0 2px 12px t.fg(0.08);
+
+  @media (max-width: 520px) {
+    position: relative;
+    top: 0;
+    left: 0;
+    width: auto;
+    margin-bottom: 8px;
+    box-shadow: none;
+  }
+}
+
+.cardClose {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: t.fg(0.6);
+  cursor: pointer;
+
+  &:hover {
+    background: t.fg(0.06);
+    color: t.fg();
+  }
+}
+
+.cardFallback {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 17px;
+
+  [data-italic='true'] {
+    font-style: italic;
+  }
+
+  a {
+    text-decoration: underline;
+  }
+}
+
+.cardMeta {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: t.fg(0.6);
 }
 
 .legend {

@@ -36,6 +36,10 @@ export type Graph = {
   genera: string[];
   // Whether a good share of the tree is from other genera (MIXED_SHARE).
   mixed: boolean;
+  // Each orchid's registrant and originator, by place in `people`, or -1.
+  registrantOf: Int32Array;
+  originatorOf: Int32Array;
+  people: string[];
   edgeParent: Int32Array;
   edgeChild: Int32Array;
   edgeSeed: Uint8Array; // 1 seed, 0 pollen
@@ -50,6 +54,7 @@ export function buildGraph(
   nodes: GenusTreeNode[],
   edges: GenusTreeEdge[],
   genera: string[] = [],
+  people: string[] = [],
 ): Graph {
   // Orchids with no link to another in the tree are left out: they'd sit
   // alone, joined to nothing. The rest are numbered afresh.
@@ -123,6 +128,9 @@ export function buildGraph(
     genusOf,
     genera,
     mixed,
+    registrantOf: Int32Array.from(nodes, (node) => node[6] ?? -1),
+    originatorOf: Int32Array.from(nodes, (node) => node[7] ?? -1),
+    people,
     edgeParent,
     edgeChild,
     edgeSeed,

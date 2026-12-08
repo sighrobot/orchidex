@@ -11,15 +11,6 @@ export const KIND_COLORS: Record<(typeof KINDS)[number], string> = {
 };
 export const SEED_COLOR = 'rgb(218, 112, 214)';
 export const POLLEN_COLOR = 'rgb(232, 160, 40)';
-// A tree made of several genera colours its dots by genus: the tree's own,
-// the three with most orchids, then the rest in grey.
-export const GENUS_COLORS = [
-  '#3e7bfa',
-  '#12a594',
-  '#8e4ec6',
-  '#a1683d',
-  '#97999a',
-];
 
 export type Theme = { fg: string; bg: string };
 

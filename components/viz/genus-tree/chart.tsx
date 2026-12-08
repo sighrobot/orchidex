@@ -12,10 +12,19 @@ import {
   Minus,
   Plus,
   Rows3,
+  X,
 } from 'lucide-react';
 import useSWR from 'swr';
 
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { GrexCompact } from 'components/grex/compact';
 import { H2 } from 'components/layout';
 import GenusInput from 'components/genus-input';
 import Toolbar from 'components/toolbar/toolbar';
@@ -29,11 +38,18 @@ import {
   type GenusTreeData,
   type GenusTreeStats,
 } from 'lib/genusTree';
-import type { Kind } from 'lib/types';
+import type { Grex, Kind } from 'lib/types';
 
 import { buildGraph, KINDS, lineage } from './graph';
 import { orderBands, type Orientation } from './layout';
-import { GENUS_COLORS, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
+import { POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
+import {
+  COLOR_BY_LABELS,
+  colorByOptions,
+  coloring,
+  defaultColorBy,
+  type ColorBy,
+} from './colorBy';
 import { TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
@@ -75,6 +91,7 @@ const PARAMS = {
   stack: 'stack',
   orchid: 'id',
   flat: 'flat',
+  color: 'color',
 };
 
 const fmt = new Intl.NumberFormat('en-US');
@@ -90,6 +107,14 @@ const setParam = (name: string, value: string | null, push = false) => {
   else url.searchParams.set(name, value);
   if (push) window.history.pushState(window.history.state, '', url);
   else window.history.replaceState(window.history.state, '', url);
+};
+
+// The selected orchid's full record, for its card.
+const fetchGrex = async (url: string): Promise<Grex | null> => {
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const rows: Grex[] = await res.json();
+  return rows[0] ?? null;
 };
 
 const fetchTree = async (url: string): Promise<GenusTreeData> => {
@@ -110,32 +135,6 @@ function parentNote(
     : null;
 }
 
-// The legend's genera, for a tree of several: those with a colour of their
-// own, then the rest together.
-function generaLegend(genera: string[]) {
-  const own = GENUS_COLORS.length - 1;
-  const named = genera.length <= own + 1 ? genera : genera.slice(0, own);
-  const rest = genera.slice(named.length);
-  return [
-    ...named.map((name, k) => ({
-      label: name === 'na' ? 'Genus unknown' : name,
-      italic: name !== 'na',
-      color: GENUS_COLORS[k],
-      title: undefined as string | undefined,
-    })),
-    ...(rest.length
-      ? [
-          {
-            label: `${rest.length} more genera`,
-            italic: false,
-            color: GENUS_COLORS[own],
-            title: rest.filter((g) => g !== 'na').join(', '),
-          },
-        ]
-      : []),
-  ];
-}
-
 // Every orchid in a genus once, each linked to its seed parent and pollen
 // parent, in one band per generation.
 export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
@@ -147,7 +146,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   );
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const [tree, setTree] = React.useState<TreeCanvas3D | null>(null);
-  const theme = THEMES[useResolvedTheme()];
+  const themeName = useResolvedTheme();
+  const theme = THEMES[themeName];
 
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
   const [stack, setStack] = React.useState<Stack>('generation');
@@ -165,9 +165,31 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const graph = React.useMemo(
     () =>
-      buildGraph(data?.nodes ?? [], data?.edges ?? [], data?.genera ?? [genus]),
+      buildGraph(
+        data?.nodes ?? [],
+        data?.edges ?? [],
+        data?.genera ?? [genus],
+        data?.people,
+      ),
     [data, genus],
   );
+
+  // What the dots are coloured by: picked, or by default kind, or genus for
+  // a tree largely of other genera. A pick the tree doesn't offer (genus,
+  // in a tree of one genus) falls back to the default.
+  const [colorPick, setColorPick] = React.useState<ColorBy | null>(null);
+  const colorOptions = colorByOptions(graph);
+  const colorDefault = defaultColorBy(graph);
+  const colorBy =
+    colorPick && colorOptions.includes(colorPick) ? colorPick : colorDefault;
+  const colors = React.useMemo(
+    () => coloring(graph, colorBy, themeName),
+    [graph, colorBy, themeName],
+  );
+  const changeColorBy = (value: ColorBy) => {
+    setColorPick(value);
+    setParam(PARAMS.color, value === colorDefault ? null : value);
+  };
   const bands = React.useMemo(() => orderBands(graph), [graph]);
   const lit = React.useMemo(
     () => (selected === null ? null : lineage(graph, selected)),
@@ -197,6 +219,8 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       flatRef.current = true;
       setFlat(true);
     }
+    const c = params.get(PARAMS.color);
+    if (c && c in COLOR_BY_LABELS) setColorPick(c as ColorBy);
   }, []);
   // After reading it above, so the first render doesn't wipe it.
   React.useEffect(() => setParam(PARAMS.flat, flat ? '1' : null), [flat]);
@@ -240,6 +264,10 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   // Theme and lineage first, so a new layout can frame the lineage.
   React.useEffect(() => tree?.setTheme(theme), [tree, theme]);
+  React.useEffect(
+    () => tree?.setColors(colors.groupOf, colors.palette),
+    [tree, colors],
+  );
   React.useEffect(
     () => tree?.setLineage(lit, selected ?? -1),
     [tree, lit, selected],
@@ -307,6 +335,13 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
 
   const clear = () => setSelected(null);
 
+  const selectedId = selected === null ? null : graph.ids[selected];
+  const { data: selectedGrex, isLoading: grexLoading } = useSWR(
+    selectedId ? `/api/grex?id=${encodeURIComponent(selectedId)}` : null,
+    fetchGrex,
+    { revalidateOnFocus: false },
+  );
+
   const isItalic = (i: number) => graph.kinds[i] <= 1;
   const kindLabel = (i: number) =>
     KIND_NAMES.find((l) => l.kind === KINDS[graph.kinds[i]])?.label ?? 'Hybrid';
@@ -349,17 +384,31 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       )}
 
       <div className={style.bar}>
+        <label className={style.colorBy}>
+          Color by
+          <Select
+            value={colorBy}
+            onValueChange={(v) => changeColorBy(v as ColorBy)}
+          >
+            <SelectTrigger size='sm' aria-label='Color by'>
+              <SelectValue>{COLOR_BY_LABELS[colorBy]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {colorOptions.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {COLOR_BY_LABELS[option]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </label>
         <ul className={style.legend}>
-          {graph.mixed &&
-            generaLegend(graph.genera).map((g) => (
-              <li key={g.label} title={g.title}>
-                <span
-                  className={style.swatch}
-                  style={{ background: g.color }}
-                />
-                {g.italic ? <i>{g.label}</i> : g.label}
-              </li>
-            ))}
+          {colors.key.map((k) => (
+            <li key={k.label} title={k.title}>
+              <span className={style.swatch} style={{ background: k.color }} />
+              {k.italic ? <i>{k.label}</i> : k.label}
+            </li>
+          ))}
           <li>
             <span className={style.line} style={{ background: SEED_COLOR }} />
             Seed parent
@@ -369,125 +418,152 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             Pollen parent
           </li>
         </ul>
-
-        {/* The selected orchid: its name is in the search, the rest here. */}
-        {selected !== null && lit && (
-          <p className={style.selection}>
-            <span>
-              {kindLabel(selected)}
-              {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
-            </span>
-            {[true, false].map((seed) => {
-              const note = parentNote(graph, selected, seed);
-              return note && <span key={String(seed)}>{note}</span>;
-            })}
-            <span>
-              {plural(lit.ancestors, 'ancestor', 'ancestors')},{' '}
-              {plural(lit.descendants, 'descendant', 'descendants')}
-            </span>
-            <Link
-              className={style.open}
-              href={makeHrefGrex({
-                id: graph.ids[selected],
-                genus: graph.genera[graph.genusOf[selected]] ?? genus,
-                epithet: graph.epithets[selected],
-              })}
-            >
-              Open orchid page
-            </Link>
-          </p>
-        )}
       </div>
 
-      <div className={style.canvasWrap}>
-        <canvas
-          className={style.canvas}
-          ref={canvasRef}
-          role='img'
-          aria-label={`Genus tree of ${genus}: ${plural(graph.n, 'orchid', 'orchids')} in ${bands.length} bands, ${orientation}`}
-          aria-busy={!data}
-        />
-
-        {hovered && !tree?.labelled && (
-          <div
-            className={style.tooltip}
-            style={{ left: hovered.x, top: hovered.y }}
-            data-italic={isItalic(hovered.i)}
-          >
-            {graph.names[hovered.i]}
+      {/* Over the tree's corner; on phones, above it. */}
+      <div className={style.stage}>
+        {/* The selected orchid's card, as in Orchidex's lists, with what
+          the tree adds. */}
+        {selected !== null && lit && (
+          <div className={style.card} aria-live='polite'>
+            <button
+              type='button'
+              className={style.cardClose}
+              aria-label='Clear selection'
+              title='Clear selection'
+              onClick={clear}
+            >
+              <X size={16} />
+            </button>
+            {selectedGrex ? (
+              <GrexCompact grex={selectedGrex} />
+            ) : (
+              <div className={style.cardFallback}>
+                <span data-italic={isItalic(selected)}>
+                  {graph.names[selected]}
+                </span>
+                {grexLoading ? (
+                  <span className={style.cardMeta}>Loading…</span>
+                ) : (
+                  <span className={style.cardMeta}>
+                    {kindLabel(selected)}
+                    {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
+                    {' · '}
+                    <Link
+                      href={makeHrefGrex({
+                        id: graph.ids[selected],
+                        genus: graph.genera[graph.genusOf[selected]] ?? genus,
+                        epithet: graph.epithets[selected],
+                      })}
+                    >
+                      Open orchid page
+                    </Link>
+                  </span>
+                )}
+              </div>
+            )}
+            <p className={style.cardMeta}>
+              {[true, false].map((seed) => {
+                const note = parentNote(graph, selected, seed);
+                return note && <span key={String(seed)}>{note} · </span>;
+              })}
+              {plural(lit.ancestors, 'ancestor', 'ancestors')} and{' '}
+              {plural(lit.descendants, 'descendant', 'descendants')} in this
+              tree
+            </p>
           </div>
         )}
 
-        <div className={style.zoom}>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label='Zoom in'
-            title='Zoom in'
-            onClick={() => tree?.zoomBy(1.6)}
-          >
-            <Plus />
-          </Button>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label='Zoom out'
-            title='Zoom out'
-            onClick={() => tree?.zoomBy(1 / 1.6)}
-          >
-            <Minus />
-          </Button>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label='Show the whole tree'
-            title='Show the whole tree'
-            onClick={() => tree?.fit()}
-          >
-            <Maximize />
-          </Button>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label={TURN[orientation]}
-            title={TURN[orientation]}
-            onClick={() =>
-              changeOrientation(
-                orientation === 'vertical' ? 'horizontal' : 'vertical',
-              )
-            }
-          >
-            {orientation === 'vertical' ? <Columns3 /> : <Rows3 />}
-          </Button>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label={RESTACK[stack]}
-            title={RESTACK[stack]}
-            onClick={() =>
-              changeStack(stack === 'generation' ? 'year' : 'generation')
-            }
-          >
-            {stack === 'generation' ? <CalendarRange /> : <GitFork />}
-          </Button>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label={
-              flat
-                ? `Spread the ${layers} apart`
-                : `Look straight down, every ${layer} in one disc`
-            }
-            title={
-              flat
-                ? `Spread the ${layers} apart`
-                : `Look straight down, every ${layer} in one disc`
-            }
-            aria-pressed={flat}
-            onClick={toggleFlat}
-          >
-            {flat ? <Layers /> : <Disc3 />}
-          </Button>
+        <div className={style.canvasWrap}>
+          <canvas
+            className={style.canvas}
+            ref={canvasRef}
+            role='img'
+            aria-label={`Genus tree of ${genus}: ${plural(graph.n, 'orchid', 'orchids')} in ${bands.length} bands, ${orientation}`}
+            aria-busy={!data}
+          />
+
+          {hovered && !tree?.labelled && (
+            <div
+              className={style.tooltip}
+              style={{ left: hovered.x, top: hovered.y }}
+              data-italic={isItalic(hovered.i)}
+            >
+              {graph.names[hovered.i]}
+            </div>
+          )}
+
+          <div className={style.zoom}>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label='Zoom in'
+              title='Zoom in'
+              onClick={() => tree?.zoomBy(1.6)}
+            >
+              <Plus />
+            </Button>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label='Zoom out'
+              title='Zoom out'
+              onClick={() => tree?.zoomBy(1 / 1.6)}
+            >
+              <Minus />
+            </Button>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label='Show the whole tree'
+              title='Show the whole tree'
+              onClick={() => tree?.fit()}
+            >
+              <Maximize />
+            </Button>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label={TURN[orientation]}
+              title={TURN[orientation]}
+              onClick={() =>
+                changeOrientation(
+                  orientation === 'vertical' ? 'horizontal' : 'vertical',
+                )
+              }
+            >
+              {orientation === 'vertical' ? <Columns3 /> : <Rows3 />}
+            </Button>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label={RESTACK[stack]}
+              title={RESTACK[stack]}
+              onClick={() =>
+                changeStack(stack === 'generation' ? 'year' : 'generation')
+              }
+            >
+              {stack === 'generation' ? <CalendarRange /> : <GitFork />}
+            </Button>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label={
+                flat
+                  ? `Spread the ${layers} apart`
+                  : `Look straight down, every ${layer} in one disc`
+              }
+              title={
+                flat
+                  ? `Spread the ${layers} apart`
+                  : `Look straight down, every ${layer} in one disc`
+              }
+              aria-pressed={flat}
+              onClick={toggleFlat}
+            >
+              {flat ? <Layers /> : <Disc3 />}
+            </Button>
+          </div>
         </div>
       </div>
     </div>
