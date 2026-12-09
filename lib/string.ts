@@ -1,4 +1,4 @@
-import { getDescriptor } from 'components/pills/pills';
+import { getDescriptor, isSpecies } from 'components/pills/pills';
 import { GENUS_TO_ABBREVIATION } from './abbreviations';
 import type { Grex } from './types';
 
@@ -55,54 +55,43 @@ export const repairMalformedNaturalHybridEpithet = (
   return epithet;
 };
 
+// A grex page's meta description: the orchid and its parents, what it is,
+// and where it grows wild or who registered it. Search results cut it off
+// near 160 characters.
 export const description = (grex: Grex) => {
-  const {
-    genus,
-    epithet,
-    seed_parent_genus,
-    seed_parent_epithet,
-    pollen_parent_genus,
-    pollen_parent_epithet,
-    date_of_registration,
-    registrant_name,
-    hypothetical,
-  } = grex;
+  const parent = (genus?: string, epithet?: string, kind?: string | null) =>
+    genus && epithet && kind !== 'unknown'
+      ? formatName({ genus, epithet }).short.full
+      : 'unknown';
+  const seed = parent(
+    grex.seed_parent_genus,
+    grex.seed_parent_epithet,
+    grex.seed_parent_kind,
+  );
+  const pollen = parent(
+    grex.pollen_parent_genus,
+    grex.pollen_parent_epithet,
+    grex.pollen_parent_kind,
+  );
+  const { geographic_area, climate_description, lifeform_description } =
+    grex.wcvp ?? {};
 
-  const nameShort = formatName({ genus, epithet }).long.full;
-
-  if (seed_parent_genus && pollen_parent_genus) {
-    const seedNameShort = formatName({
-      genus: seed_parent_genus,
-      epithet: seed_parent_epithet ?? '',
-    }).short.full;
-    const pollenNameShort = formatName({
-      genus: pollen_parent_genus,
-      epithet: pollen_parent_epithet ?? '',
-    }).short.full;
-    const crossString = `${seedNameShort} ${CROSS_CHAR} ${pollenNameShort}`;
-
-    if (date_of_registration) {
-      const dateString = `${new Date(date_of_registration)
-        .toString()
-        .slice(4, 15)}`;
-
-      if (registrant_name) {
-        return `${nameShort} (${crossString}) is ${getDescriptor(
-          grex
-        )} registered by ${registrant_name} on ${dateString}.`;
-      }
-
-      return `${nameShort} (${crossString}) is ${getDescriptor(
-        grex
-      )} registered on ${dateString}.`;
-    }
-
-    if (hypothetical) {
-      return `Explore the ancestry of ${crossString}.`;
-    }
-
-    return `${nameShort} (${crossString}) is ${getDescriptor(grex)}.`;
+  let text = formatName(grex).long.full;
+  if (seed !== 'unknown' || pollen !== 'unknown') {
+    text += ` (${seed} ${CROSS_CHAR} ${pollen})`;
   }
-
-  return `${nameShort} is an orchid ${getDescriptor(grex)}.`;
+  text += ` is ${
+    isSpecies(grex) ? 'an orchid species' : `${getDescriptor(grex)} orchid`
+  }`;
+  if (geographic_area) {
+    text += ` native to ${geographic_area}`;
+  }
+  if (isSpecies(grex) && climate_description && lifeform_description) {
+    text += `, a ${climate_description} ${lifeform_description}`;
+  }
+  if (grex.date_of_registration) {
+    text += `, registered in ${grex.date_of_registration.slice(0, 4)}`;
+    if (grex.registrant_name) text += ` by ${grex.registrant_name}`;
+  }
+  return text.endsWith('.') ? text : `${text}.`;
 };
