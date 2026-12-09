@@ -55,9 +55,9 @@ export const repairMalformedNaturalHybridEpithet = (
   return epithet;
 };
 
-// A grex page's meta description: what the orchid is, its parents, where it
-// grows wild or who registered it, and how many hybrids it is a parent of.
-// Search results cut it off near 160 characters.
+// A grex page's meta description: the orchid and its parents, what it is,
+// and where it grows wild or who registered it. Search results cut it off
+// near 160 characters.
 export const description = (grex: Grex) => {
   const parent = (genus?: string, epithet?: string, kind?: string | null) =>
     genus && epithet && kind !== 'unknown'
@@ -75,14 +75,14 @@ export const description = (grex: Grex) => {
   );
   const { geographic_area, climate_description, lifeform_description } =
     grex.wcvp ?? {};
-  const children = grex.child_count ?? 0;
 
-  let text = `${formatName(grex).long.full} is ${
-    isSpecies(grex) ? 'an orchid species' : `${getDescriptor(grex)} orchid`
-  }`;
+  let text = formatName(grex).long.full;
   if (seed !== 'unknown' || pollen !== 'unknown') {
     text += ` (${seed} ${CROSS_CHAR} ${pollen})`;
   }
+  text += ` is ${
+    isSpecies(grex) ? 'an orchid species' : `${getDescriptor(grex)} orchid`
+  }`;
   if (geographic_area) {
     text += ` native to ${geographic_area}`;
   }
@@ -93,9 +93,5 @@ export const description = (grex: Grex) => {
     text += `, registered in ${grex.date_of_registration.slice(0, 4)}`;
     if (grex.registrant_name) text += ` by ${grex.registrant_name}`;
   }
-  if (!text.endsWith('.')) text += '.';
-  if (children) {
-    text += ` Parent of ${children} hybrid${children === 1 ? '' : 's'}.`;
-  }
-  return text;
+  return text.endsWith('.') ? text : `${text}.`;
 };
