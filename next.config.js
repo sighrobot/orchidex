@@ -11,6 +11,12 @@ const nextConfig = {
     ignoreBuildErrors: true,
   },
 
+  // The grex preview image reads its fonts at runtime, by a path the build's
+  // file tracing can't follow.
+  outputFileTracingIncludes: {
+    '/api/og/grex/*': ['./assets/fonts/**/*'],
+  },
+
   // Lets any stylesheet `@use 'theme' as t;` (styles/_theme.scss).
   sassOptions: {
     loadPaths: [path.join(__dirname, 'styles')],
