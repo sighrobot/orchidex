@@ -37,6 +37,8 @@ export type Grex = {
   // The RHS registration's id: the node's own for an RHS node, the linked
   // record's for a WCVP species RHS also lists, else null.
   rhs_id?: string | null;
+  // How many hybrids it is a parent of, on a page's own lookup.
+  child_count?: number;
   // How many generations of descendants it has (children are 1); null if its
   // pedigree has a cycle.
   descendant_depth?: number | null;

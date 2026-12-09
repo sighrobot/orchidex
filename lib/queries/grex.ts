@@ -18,7 +18,7 @@ const toIds = (ids: string) =>
 // taxon (K…), so old links to the RHS record still find it.
 export const queryGrexById = (id: string): Promise<Grex[]> =>
   queryOrThrow(
-    `SELECT ${GREX_COLUMNS}, ${WCVP_DETAILS}
+    `SELECT ${GREX_COLUMNS}, ${WCVP_DETAILS}, n.child_count
      FROM core.node n ${GREX_JOINS}
      WHERE n.id IN (
        SELECT k.node_id FROM core.names k
@@ -35,7 +35,7 @@ export const queryGrexByName = async (
   epithet: string,
 ): Promise<Grex | undefined> => {
   const [grex] = await queryOrThrow(
-    `SELECT ${GREX_COLUMNS}, ${WCVP_DETAILS}
+    `SELECT ${GREX_COLUMNS}, ${WCVP_DETAILS}, n.child_count
      FROM core.node n ${GREX_JOINS}
      WHERE n.id IN (SELECT node_id FROM core.names WHERE key = core.name_key($1, $2))
      ORDER BY (lower(n.genus) = lower($1) AND lower(n.epithet) = lower($2)) DESC, n.id
