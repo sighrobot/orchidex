@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { queryOrThrow } from 'lib/storage/pg';
 
-// How an orchid's record got to be how it is (core.explain()): the source
-// records behind it, every decision the build made about them, and what the
-// sources changed. id is a node id or an RHS record's id. The shape is
-// meristem's docs/provenance.md.
+// Where an orchid's data came from (core.explain()). id is a node id or an
+// RHS record's id.
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('id');
 
