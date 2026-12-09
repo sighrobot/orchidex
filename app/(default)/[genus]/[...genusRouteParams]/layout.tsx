@@ -34,9 +34,6 @@ export async function generateMetadata({
     description: description(grex),
   };
 
-  // A registered hybrid's own preview image (app/api/og/grex); everything
-  // else keeps the site's. Next fills in og:title and og:description from
-  // the title and description above.
   if (hasGrexImage(grex)) {
     const image = {
       url: `/api/og/grex/${encodeURIComponent(grex.id)}`,

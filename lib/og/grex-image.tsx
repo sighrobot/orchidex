@@ -1,33 +1,24 @@
-// A grex's preview image for link previews (Open Graph and X cards): a
-// two-generation ancestry tree that grows toward the grex, grandparents
-// small, parents medium, and the grex as a card in its kind's colour with
-// "Registered <date> by <registrant> (<originator>)" on a tab beneath it.
-// Every outer margin is PAD and the generations are evenly spaced.
-//
-// Rendered by next/og (Satori): a div with more than one child needs
-// display: flex, and the fonts must be .woff (assets/fonts).
+// A registered hybrid's link preview: its parents and grandparents above it,
+// and its registration on a tab beneath. Rendered by next/og (Satori), which
+// needs display: flex on any div with several children, and .woff fonts.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { formatName, repairMalformedNaturalHybridEpithet } from 'lib/string';
-import type { Grex, Kind } from 'lib/types';
+import type { Grex } from 'lib/types';
 import type { GrexTree, TreeNode } from 'lib/queries/grex';
 
 export const GREX_IMAGE_SIZE = { width: 1200, height: 630 };
 
-// Registrations get an image; species and natural hybrids keep the site's.
 export const hasGrexImage = (grex: Grex) =>
   !!grex.date_of_registration &&
-  (grex.kind === 'primary' ||
-    grex.kind === 'complex' ||
-    grex.kind === 'hybrid');
+  ['primary', 'complex', 'hybrid'].includes(grex.kind as string);
 
 const W = GREX_IMAGE_SIZE.width;
 const H = GREX_IMAGE_SIZE.height;
 const PAD = 48;
 const INNER_W = W - PAD * 2;
 
-// Sizes by generation: they grow toward the grex.
 const GP = { h: 84, size: 22, radius: 10 };
 const P = { h: 100, size: 27, radius: 12 };
 const SUBJ = { h: 124, size: 38, radius: 16, minW: 600, padX: 36 };
@@ -35,69 +26,57 @@ const TAB = { h: 58, size: 27, inset: 12, padX: 28 };
 const SUBJ_Y = H - PAD - TAB.h - SUBJ.h;
 const COL_GAP = 24;
 
-// A rough width per character, in ems, to step a long line down a size
-// before it outgrows the image.
+// A rough width per character, in ems: a line that would outgrow the image
+// steps down a size.
 const EM_PER_CHAR = 0.52;
 const fit = (text: string, size: number, width: number) =>
   Math.min(size, Math.floor(width / (text.length * EM_PER_CHAR)));
 
-// Colours as getGrexColor in components/viz/ancestry.tsx.
+// Colours as getGrexColor in components/viz/ancestry.tsx; the tab's text is
+// a dark shade of its node's.
 const PINK = '239, 133, 180';
 const BLUE_PRIMARY = '130, 168, 248';
 const BLUE_NATURAL = '91, 175, 248';
-const GREEN = '103, 187, 110';
+const KIND_RGB: Record<string, string> = {
+  primary: BLUE_PRIMARY,
+  natural: BLUE_NATURAL,
+  species: '103, 187, 110',
+};
+const KIND_INK: Record<string, string> = {
+  primary: '52, 92, 190',
+  natural: '30, 110, 180',
+  species: '46, 118, 54',
+};
 const GREY = '#97999a';
 const EDGE = '#d4d4d4';
-const EDGE_W = 3;
 
-type Node = Pick<TreeNode, 'genus' | 'epithet' | 'kind' | 'is_intergeneric'>;
+// The placeholder node for an unknown parent has kind 'unknown'.
+const isUnknown = (n?: TreeNode | null) =>
+  !n || (n.kind as string) === 'unknown';
 
-const isUnknown = (n?: Node | null) => !n || (n.kind as string) === 'unknown';
+const rgb = (n: TreeNode) =>
+  n.is_intergeneric ? PINK : (KIND_RGB[n.kind as string] ?? '151, 153, 154');
 
-const fill = (n: Node) => {
-  if (n.is_intergeneric) {
-    if (n.kind === 'primary')
-      return `linear-gradient(to bottom right, rgb(${PINK}), rgb(${BLUE_PRIMARY}))`;
-    if (n.kind === 'natural')
-      return `linear-gradient(to right, rgb(${PINK}), rgb(${BLUE_NATURAL}))`;
-    return `rgb(${PINK})`;
-  }
-  const rgb = { primary: BLUE_PRIMARY, natural: BLUE_NATURAL, species: GREEN }[
-    n.kind as Kind
-  ];
-  return rgb ? `rgb(${rgb})` : GREY;
+const fill = (n: TreeNode) => {
+  if (n.is_intergeneric && n.kind === 'primary')
+    return `linear-gradient(to bottom right, rgb(${PINK}), rgb(${BLUE_PRIMARY}))`;
+  if (n.is_intergeneric && n.kind === 'natural')
+    return `linear-gradient(to right, rgb(${PINK}), rgb(${BLUE_NATURAL}))`;
+  return `rgb(${rgb(n)})`;
 };
 
-// The tab: the grex's colour, pale, with its text in a dark shade of it.
-const tint = (n: Node) => {
-  const rgb = n.is_intergeneric
-    ? PINK
-    : ({ primary: BLUE_PRIMARY, natural: BLUE_NATURAL, species: GREEN }[
-        n.kind as Kind
-      ] ?? '151, 153, 154');
-  return `rgba(${rgb}, 0.18)`;
-};
-const ink = (n: Node) => {
-  const rgb = n.is_intergeneric
-    ? '176, 62, 116'
-    : ({
-        primary: '52, 92, 190',
-        natural: '30, 110, 180',
-        species: '46, 118, 54',
-      }[n.kind as Kind] ?? '80, 82, 84');
-  return `rgb(${rgb})`;
-};
+const ink = (n: TreeNode) =>
+  `rgb(${n.is_intergeneric ? '176, 62, 116' : (KIND_INK[n.kind as string] ?? '80, 82, 84')})`;
 
-// The abbreviated name, as the site shows it elsewhere.
-const shortName = (n: Node) =>
+const shortName = (n: TreeNode) =>
   formatName({
     genus: n.genus,
     epithet: repairMalformedNaturalHybridEpithet(n),
   }).short;
 
-// Botanical style: the genus italic, a species' or natural hybrid's epithet
-// italic (but not its ×), a grex's epithet roman.
-const nameParts = (n: Node) => {
+// The genus italic, a species' or natural hybrid's epithet italic (but not
+// its ×), a grex's epithet roman.
+const nameParts = (n: TreeNode) => {
   const { genus, epithet } = shortName(n);
   const latin = n.kind === 'species' || n.kind === 'natural';
   return [
@@ -116,23 +95,13 @@ const nameParts = (n: Node) => {
 };
 
 // As components/grex/date: "Dec 7 2026".
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
 const regDate = (d: string) => {
   const [y, m, day] = d.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${day} ${y}`;
+  const month = new Date(Date.UTC(y, m - 1)).toLocaleString('en-US', {
+    month: 'short',
+    timeZone: 'UTC',
+  });
+  return `${month} ${day} ${y}`;
 };
 
 const TreeBox = ({
@@ -142,7 +111,7 @@ const TreeBox = ({
   w,
   gen,
 }: {
-  n?: Node | null;
+  n?: TreeNode | null;
   x: number;
   y: number;
   w: number;
@@ -187,9 +156,8 @@ const TreeBox = ({
   </div>
 );
 
-// The grex and its registration tab, as one card. It is at least SUBJ.minW
-// wide and grows, centred, to fit its name or the tab's line, whichever is
-// wider; past the image's width, they step down a size.
+// The grex and its tab: at least SUBJ.minW wide, and wider for a long name
+// or line.
 const GrexCard = ({ grex }: { grex: Grex }) => {
   const date = regDate(grex.date_of_registration);
   const reg = grex.registrant_name;
@@ -265,7 +233,7 @@ const GrexCard = ({ grex }: { grex: Grex }) => {
             padding: `0 ${TAB.padX}px`,
             columnGap: '0.3em',
             borderRadius: '0 0 12px 12px',
-            background: tint(grex),
+            background: `rgba(${rgb(grex)}, 0.18)`,
             fontSize: tabSize,
             color: ink(grex),
           }}
@@ -283,21 +251,19 @@ const GrexCard = ({ grex }: { grex: Grex }) => {
 
 export const GrexImage = ({ grex }: { grex: GrexTree }) => {
   const parents = [grex.seed, grex.pollen];
-  // A parent's own parents, where an edge names either.
   const grandparents = (p?: TreeNode | null) =>
     !isUnknown(p) && (p!.seed || p!.pollen) ? [p!.seed, p!.pollen] : null;
   const hasGp = parents.some((p) => grandparents(p));
 
   const gpW = (INNER_W - COL_GAP * 3) / 4;
   const gpY = PAD;
-  // Equal gaps between generations; without grandparents the parents sit on
-  // the top margin.
+  // Without grandparents, the parents sit on the top margin.
   const genGap = hasGp ? (SUBJ_Y - PAD - GP.h - P.h) / 2 : SUBJ_Y - PAD - P.h;
   const pY = SUBJ_Y - genGap - P.h;
   const pW = hasGp ? 340 : 420;
 
   const boxes: {
-    n?: Node | null;
+    n?: TreeNode | null;
     x: number;
     y: number;
     w: number;
@@ -348,7 +314,7 @@ export const GrexImage = ({ grex }: { grex: GrexTree }) => {
             key={i}
             d={d}
             stroke={EDGE}
-            strokeWidth={EDGE_W}
+            strokeWidth={3}
             fill='none'
             strokeLinejoin='round'
           />
@@ -362,11 +328,9 @@ export const GrexImage = ({ grex }: { grex: GrexTree }) => {
   );
 };
 
-// What the image shows, for its alt text: "Ancestry of Paph. Shen-Liu
-// Wenshankolo (Paph. wenshanense × Paph. kolopakingii)".
+// "Ancestry of Paph. Shen-Liu Wenshankolo (Paph. wenshanense × Paph. kolopakingii)"
 export const grexImageAlt = (grex: Grex) => {
-  // An unknown parent is a placeholder node whose name is "na".
-  const parent = (genus?: string, epithet?: string, kind?: Kind | null) =>
+  const parent = (genus?: string, epithet?: string, kind?: string | null) =>
     genus && epithet && (kind as string) !== 'unknown'
       ? formatName({ genus, epithet }).short.full
       : 'unknown';
@@ -377,38 +341,25 @@ export const grexImageAlt = (grex: Grex) => {
   )} × ${parent(grex.pollen_parent_genus, grex.pollen_parent_epithet, grex.pollen_parent_kind)})`;
 };
 
-// IBM Plex Sans, as the site uses, in the weights and styles the image does.
-// Satori takes .woff, not .woff2.
 const FONT_FILES = [
-  ['ibm-plex-sans-latin-300-normal.woff', 300, 'normal'],
-  ['ibm-plex-sans-latin-300-italic.woff', 300, 'italic'],
-  ['ibm-plex-sans-latin-400-normal.woff', 400, 'normal'],
-  ['ibm-plex-sans-latin-400-italic.woff', 400, 'italic'],
-  ['ibm-plex-sans-latin-ext-300-normal.woff', 300, 'normal'],
-  ['ibm-plex-sans-latin-ext-300-italic.woff', 300, 'italic'],
-  ['ibm-plex-sans-latin-ext-400-normal.woff', 400, 'normal'],
-  ['ibm-plex-sans-latin-ext-400-italic.woff', 400, 'italic'],
+  ['latin-300-normal', 300, 'normal'],
+  ['latin-300-italic', 300, 'italic'],
+  ['latin-400-normal', 400, 'normal'],
+  ['latin-400-italic', 400, 'italic'],
+  ['latin-ext-300-normal', 300, 'normal'],
+  ['latin-ext-300-italic', 300, 'italic'],
+  ['latin-ext-400-normal', 400, 'normal'],
+  ['latin-ext-400-italic', 400, 'italic'],
 ] as const;
 
-let fonts: Promise<
-  {
-    name: string;
-    data: Buffer;
-    weight: 300 | 400;
-    style: 'normal' | 'italic';
-  }[]
-> | null = null;
-
 export const loadGrexImageFonts = () =>
-  (fonts ??= Promise.all(
+  Promise.all(
     FONT_FILES.map(async ([file, weight, style]) => ({
       name: 'IBM Plex Sans',
-      data: await readFile(join(process.cwd(), 'assets/fonts', file)),
+      data: await readFile(
+        join(process.cwd(), `assets/fonts/ibm-plex-sans-${file}.woff`),
+      ),
       weight,
       style,
     })),
-  ).catch((e) => {
-    // Try again next time rather than keep the failure.
-    fonts = null;
-    throw e;
-  }));
+  );

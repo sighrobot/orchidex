@@ -60,9 +60,8 @@ export const queryGrexChild = (s: string, p: string): Promise<Grex[]> =>
     [s.trim(), p.trim()],
   );
 
-// An orchid with its parents and grandparents, for its preview image. A
-// parent or grandparent is { genus, epithet, kind, is_intergeneric }, with a
-// parent's own `seed` and `pollen`, or null where no edge names one.
+// An orchid with its parents and grandparents, for its preview image; null
+// where no edge names one.
 export type TreeNode = Pick<
   Grex,
   'genus' | 'epithet' | 'kind' | 'is_intergeneric'
@@ -78,8 +77,7 @@ export type GrexTree = Grex & {
 const treeNode = (a: string) =>
   `jsonb_build_object('genus', ${a}.genus, 'epithet', ${a}.epithet, 'kind', ${a}.kind, 'is_intergeneric', ${a}.is_intergeneric)`;
 
-// The parent in `role` of the row aliased `child`, as GREX_JOINS picks one;
-// `more` adds its own parents.
+// The parent in `role` of the row aliased `child`, as GREX_JOINS picks it.
 const treeParent = (
   child: string,
   role: 'seed' | 'pollen',
