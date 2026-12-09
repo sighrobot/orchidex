@@ -34,6 +34,25 @@ export const Parentage = ({
     pollen_parent_kind,
   } = grex;
 
+  const seed = {
+    id: seed_parent_id,
+    genus: seed_parent_genus ?? '',
+    epithet: seed_parent_epithet ?? '',
+    kind: seed_parent_kind,
+    ...seedParent,
+  };
+  const pollen = {
+    id: pollen_parent_id,
+    genus: pollen_parent_genus ?? '',
+    epithet: pollen_parent_epithet ?? '',
+    kind: pollen_parent_kind,
+    ...pollenParent,
+  };
+
+  // Only a parent core resolved to a node (it has an id) is linked. Linking by
+  // name would guess: a name RHS registered twice, or one RHS wrote in the
+  // wrong genus (Phalaenopsis Fred's Goldmine's 'Paphiopedilum Taida
+  // Lawrance'), would land on a plant that isn't the parent.
   return (
     <span className={styles.parentage}>
       {/* Each parent is its own span (the × stays with the first) so layouts
@@ -42,14 +61,12 @@ export const Parentage = ({
         {seed_parent_genus && seed_parent_epithet ? (
           <Name
             abbreviate
-            link={!hideLink && contextGrex?.epithet !== seed_parent_epithet}
-            grex={{
-              id: seed_parent_id,
-              genus: seed_parent_genus,
-              epithet: seed_parent_epithet,
-              kind: seed_parent_kind,
-              ...seedParent,
-            }}
+            link={
+              !hideLink &&
+              !!seed.id &&
+              contextGrex?.epithet !== seed_parent_epithet
+            }
+            grex={seed}
           />
         ) : (
           '?'
@@ -61,14 +78,12 @@ export const Parentage = ({
         {pollen_parent_genus && pollen_parent_epithet ? (
           <Name
             abbreviate
-            link={!hideLink && contextGrex?.epithet !== pollen_parent_epithet}
-            grex={{
-              id: pollen_parent_id,
-              genus: pollen_parent_genus,
-              epithet: pollen_parent_epithet,
-              kind: pollen_parent_kind,
-              ...pollenParent,
-            }}
+            link={
+              !hideLink &&
+              !!pollen.id &&
+              contextGrex?.epithet !== pollen_parent_epithet
+            }
+            grex={pollen}
           />
         ) : (
           '?'
