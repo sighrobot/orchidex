@@ -87,6 +87,7 @@ The app reads the `core` schema:
 - `core.edge`: resolved parent links (`child_id`, `parent_id`, `role` seed/pollen).
 - `core.names`: every name either source uses, with the node it means. Old RHS species ids resolve through it, and grex pages redirect them to the K node.
 - `core.search(q)`, `core.progeny(id, generations)`, `core.ancestry(id)`.
+- `core.explain(id)`: provenance for a node or RHS record (its sources, the build's decisions, source changes), served by `/api/provenance?id=…`.
 
 `lib/queries/core.ts` maps a node to the `Grex` type (`GREX_COLUMNS`, `GREX_JOINS`) and defines a registration (`IS_REGISTRATION`), which every registration count and chart uses.
 
