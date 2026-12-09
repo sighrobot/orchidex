@@ -15,7 +15,9 @@ import {
 const normalize = (raw: string) => capitalize(raw.trim().toLowerCase());
 
 // Each hybrid's parent links, flagged by whether the parent is in the
-// genus ($1), and each hybrid's flags.
+// genus ($1), and each hybrid's flags. The registry's placeholder parents
+// (kind 'unknown': 'na na', 'na uk', 'na ?') are no parent: a hybrid with
+// one has that parent unknown.
 const PARENT_LINKS = `
   g AS MATERIALIZED (
     SELECT id, source, kind FROM core.node WHERE genus = $1
@@ -28,7 +30,7 @@ const PARENT_LINKS = `
     SELECT e.parent_id, e.child_id, e.role, p.genus = $1 AS inside
     FROM g
     JOIN core.edge e ON e.child_id = g.id
-    JOIN core.node p ON p.id = e.parent_id
+    JOIN core.node p ON p.id = e.parent_id AND p.kind <> 'unknown'
   ),
   fl AS MATERIALIZED (
     SELECT hy.id,
@@ -64,7 +66,7 @@ const GRAPH_SQL = `
     UNION
     SELECT x.id FROM anc, LATERAL (
       SELECT p.id FROM core.edge e JOIN core.node p ON p.id = e.parent_id
-      WHERE e.child_id = anc.id AND p.genus <> $1
+      WHERE e.child_id = anc.id AND p.genus <> $1 AND p.kind <> 'unknown'
       OFFSET 0
     ) x
   ),
@@ -73,6 +75,7 @@ const GRAPH_SQL = `
     UNION ALL
     SELECT e.parent_id, e.child_id, e.role
     FROM anc JOIN core.edge e ON e.child_id = anc.id
+    JOIN core.node p ON p.id = e.parent_id AND p.kind <> 'unknown'
     WHERE e.parent_id <> e.child_id
   ),
   has AS (
