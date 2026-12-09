@@ -10,10 +10,9 @@
 // Text the UI expects as '' when missing is coalesced to ''. Registration dates
 // come back as 'YYYY-MM-DD'. Parents are the record's own text, or, for a WCVP
 // species with no RHS record of its own (some natural hybrids), the names of
-// the parents `core.edge` resolved, with letters RHS's text lost to � put
-// back (parentName). A parent id and kind are the resolved parent node's.
-// `kind` and `is_intergeneric` say what the orchid is: the badges, filters
-// and counts all read them.
+// the parents `core.edge` resolved. A parent id and kind are the resolved
+// parent node's. `kind` and `is_intergeneric` say what the orchid is: the
+// badges, filters and counts all read them.
 export const GREX_COLUMNS = `
   n.id,
   n.genus,
@@ -23,10 +22,10 @@ export const GREX_COLUMNS = `
   coalesce(n.registrant_name, '') AS registrant_name,
   coalesce(n.originator_name, '') AS originator_name,
   coalesce(to_char(n.registered_on, 'YYYY-MM-DD'), '') AS date_of_registration,
-  ${parentName('seed', 'sp', 'genus')},
-  ${parentName('seed', 'sp', 'epithet')},
-  ${parentName('pollen', 'pp', 'genus')},
-  ${parentName('pollen', 'pp', 'epithet')},
+  coalesce(n.seed_parent_genus, sp.genus, '') AS seed_parent_genus,
+  coalesce(n.seed_parent_epithet, sp.epithet, '') AS seed_parent_epithet,
+  coalesce(n.pollen_parent_genus, pp.genus, '') AS pollen_parent_genus,
+  coalesce(n.pollen_parent_epithet, pp.epithet, '') AS pollen_parent_epithet,
   sp.id AS seed_parent_id,
   pp.id AS pollen_parent_id,
   sp.kind AS seed_parent_kind,
@@ -63,22 +62,3 @@ export const GREX_JOINS = `${parent('seed', 'sp')}${parent('pollen', 'pp')}`;
 // A registration: an RHS record with a registration date. The registration
 // counts, lists and charts count these, as they counted rows of public.rhs.
 export const IS_REGISTRATION = `n.source = 'rhs' AND n.registered_on IS NOT NULL`;
-
-// A parent's genus or epithet: the record's text, or the resolved parent's
-// (`alias` in GREX_JOINS) where there is none. Some RHS text lost accented
-// letters to � ("Soir D'�t�"); there it is the resolved parent's name, if
-// that is clean and matches letter for letter, each � standing for one.
-function parentName(
-  role: 'seed' | 'pollen',
-  alias: string,
-  field: 'genus' | 'epithet',
-) {
-  const garbled = `'%' || chr(65533) || '%'`;
-  const text = `(n.${role}_parent_genus || ' ' || n.${role}_parent_epithet)`;
-  const resolved = `(${alias}.genus || ' ' || ${alias}.epithet)`;
-  // The text as a LIKE pattern: its own \, % and _ escaped, � as _.
-  const pattern = String.raw`replace(replace(replace(replace(${text}, '\', '\\'), '%', '\%'), '_', '\_'), chr(65533), '_')`;
-  return `CASE WHEN ${text} LIKE ${garbled} AND ${resolved} NOT LIKE ${garbled} AND ${resolved} LIKE ${pattern}
-    THEN ${alias}.${field}
-    ELSE coalesce(n.${role}_parent_${field}, ${alias}.${field}, '') END AS ${role}_parent_${field}`;
-}
