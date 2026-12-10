@@ -6,16 +6,25 @@ import { Maximize, Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 import { PanZoomCanvas } from '../panzoom';
-import { fitText, mixColor, POLLEN_COLOR, SEED_COLOR, type Theme } from './draw';
+import {
+  fillAccent,
+  fitText,
+  MIN_ACCENT_R,
+  mixColor,
+  POLLEN_COLOR,
+  SEED_COLOR,
+  type Theme,
+} from './draw';
 import type { Graph, Lineage } from './graph';
 import style from './style.module.scss';
 
 // The genus tree flat, on a timeline: across, when each orchid was
-// registered; down, its generation, a row each. Within a row, orchids sit
+// registered, or for a species or natural hybrid, when its name was
+// published; down, its generation, a row each. Within a row, orchids sit
 // in the band's order, so parents and children line up. Orchids with no
-// date (species, most natural hybrids) stand in a column of their own
-// before the first year. A lineage or a person's orchids light up as in
-// the 3D view, their links drawn from parent to child.
+// date stand in a column of their own before the first year. A lineage or a person's orchids light up as in
+// the 3D view, their links drawn from parent to child. Each dot's area
+// grows with its progeny: the orchids in the tree it is a parent of.
 //
 // Scroll or pinch zooms the years; drag pans them.
 
@@ -25,6 +34,9 @@ const YEAR_STEPS = [1, 2, 5, 10, 20, 25, 50, 100];
 // The lineage is named when it's no bigger than this.
 const MAX_LINEAGE_NAMES = 80;
 const MAX_NAMES = 400;
+// The orchid with the most progeny is drawn this many times as wide as one
+// with none.
+const MAX_GROWTH = 5;
 
 const ordinal = (n: number) =>
   `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
@@ -52,7 +64,7 @@ export default function GenusTimeline({
   bands: number[][];
   lit: Lineage | null;
   focus: number;
-  colors: { groupOf: Uint8Array; palette: string[] };
+  colors: { groupOf: Uint8Array; palette: string[]; accentOf?: Uint8Array };
   theme: Theme;
   onSelect: (i: number | null) => void;
   onHover: (i: number | null, x: number, y: number) => void;
@@ -66,11 +78,15 @@ export default function GenusTimeline({
     const x = new Float32Array(n);
     const y = new Float32Array(n);
     const gen = new Int32Array(n);
+    // When registered, or else published, mid-year.
+    const when = Float64Array.from(graph.when, (w, i) =>
+      Number.isNaN(w) && graph.published[i] !== null ? graph.published[i]! + 0.5 : w,
+    );
     let first = Infinity;
     let last = -Infinity;
     let undated = 0;
     for (let i = 0; i < n; i++) {
-      const w = graph.when[i];
+      const w = when[i];
       if (Number.isNaN(w)) undated++;
       else {
         first = Math.min(first, w);
@@ -87,15 +103,37 @@ export default function GenusTimeline({
       band.forEach((i, k) => {
         gen[i] = g;
         y[i] = g + 0.76 * ((band.length > 1 ? k / (band.length - 1) : 0.5) - 0.5);
-        x[i] = Number.isNaN(graph.when[i])
-          ? noDateX + noDateW * 0.9 * jitter(i)
-          : graph.when[i];
+        x[i] = Number.isNaN(when[i]) ? noDateX + noDateW * 0.9 * jitter(i) : when[i];
       }),
     );
     return { x, y, gen, first, last, undated, noDateX, noDateW, rows: bands.length };
   }, [graph, bands]);
 
-  const screen = React.useRef({ x: new Float32Array(0), y: new Float32Array(0), r: 2 });
+  // Each orchid's size against the smallest's: 1 with no progeny, up to
+  // MAX_GROWTH, so a dot's area grows with its count. An orchid that is
+  // both parents of a child counts it once.
+  const growth = React.useMemo(() => {
+    const g = graph;
+    const progeny = new Int32Array(g.n);
+    let most = 0;
+    for (let i = 0; i < g.n; i++) {
+      const seen = new Set<number>();
+      for (let k = g.childStart[i]; k < g.childStart[i + 1]; k++)
+        seen.add(g.edgeChild[g.childList[k]]);
+      progeny[i] = seen.size;
+      most = Math.max(most, seen.size);
+    }
+    const out = new Float32Array(g.n);
+    for (let i = 0; i < g.n; i++)
+      out[i] = 1 + (MAX_GROWTH - 1) * Math.sqrt(most ? progeny[i] / most : 0);
+    return out;
+  }, [graph]);
+
+  const screen = React.useRef({
+    x: new Float32Array(0),
+    y: new Float32Array(0),
+    r: new Float32Array(0),
+  });
   const state = React.useRef({ lit, focus, colors, theme, hover: -1 });
   state.current = { ...state.current, lit, focus, colors, theme };
   const canvas = React.useRef<PanZoomCanvas | null>(null);
@@ -120,7 +158,10 @@ export default function GenusTimeline({
       1,
       Math.min(rowPx * 0.3, base * Math.min(3, Math.sqrt(c.view.k / k0.current))),
     );
-    screen.current = { x: sx, y: sy, r };
+    // Each dot's radius, no bigger than most of a row.
+    const sr = new Float32Array(n);
+    for (let i = 0; i < n; i++) sr[i] = Math.max(r, Math.min(rowPx * 0.45, r * growth[i]));
+    screen.current = { x: sx, y: sy, r: sr };
 
     // Rows, every other one tinted, and the no-date column.
     ctx.fillStyle = mixColor(theme.fg, theme.bg, 0.035);
@@ -159,15 +200,19 @@ export default function GenusTimeline({
     // Dots by colour; with something lit, the rest faded.
     const paths = colors.palette.map(() => new Path2D());
     const fadedPath = new Path2D();
+    const accented: number[] = [];
     const square = c.moving && n > 5000;
     for (let i = 0; i < n; i++) {
-      if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r) continue;
+      const ri = sr[i];
+      if (sx[i] < -ri || sx[i] > w + ri || sy[i] < -ri || sy[i] > h + ri) continue;
       const path = lit && !lit.nodes[i] ? fadedPath : paths[colors.groupOf[i]];
       if (!path) continue;
-      if (square || r < 1.5) path.rect(sx[i] - r, sy[i] - r, 2 * r, 2 * r);
+      if (square || ri < 1.5) path.rect(sx[i] - ri, sy[i] - ri, 2 * ri, 2 * ri);
       else {
-        path.moveTo(sx[i] + r, sy[i]);
-        path.arc(sx[i], sy[i], r, 0, 2 * Math.PI);
+        path.moveTo(sx[i] + ri, sy[i]);
+        path.arc(sx[i], sy[i], ri, 0, 2 * Math.PI);
+        if (colors.accentOf?.[i] && path !== fadedPath && ri >= MIN_ACCENT_R)
+          accented.push(i);
       }
     }
     ctx.fillStyle = mixColor(theme.fg, theme.bg, 0.1);
@@ -176,6 +221,8 @@ export default function GenusTimeline({
       ctx.fillStyle = colors.palette[k];
       ctx.fill(p);
     });
+    for (const i of accented)
+      fillAccent(ctx, sx[i], sy[i], sr[i], colors.accentOf![i]);
 
     // Links: the lineage's, or the hovered orchid's to its parents and
     // children; parent to child, seed parents in one colour, pollen
@@ -208,7 +255,7 @@ export default function GenusTimeline({
       ctx.lineWidth = width;
       ctx.strokeStyle = theme.fg;
       ctx.beginPath();
-      ctx.arc(sx[i], sy[i], Math.max(3, r) + width / 2 + 1, 0, 2 * Math.PI);
+      ctx.arc(sx[i], sy[i], Math.max(3, sr[i]) + width / 2 + 1, 0, 2 * Math.PI);
       ctx.stroke();
     }
 
@@ -237,7 +284,7 @@ export default function GenusTimeline({
     let drawn = 0;
     for (const i of named) {
       if (drawn >= MAX_NAMES) break;
-      const tx = sx[i] + Math.max(3, r) + 3;
+      const tx = sx[i] + Math.max(3, sr[i]) + 3;
       const ty = sy[i];
       if (tx > w || ty < 0 || ty > h - AXIS) continue;
       ctx.font = `${g.kinds[i] <= 1 ? 'italic ' : ''}11px ${font}`;
@@ -276,13 +323,13 @@ export default function GenusTimeline({
   const pick = (px: number, py: number) => {
     const { x, y, r } = screen.current;
     const { lit } = state.current;
-    const reach = Math.max(5, r + 2);
+    // The nearest dot within reach of its edge.
     let best = -1;
-    let bestD = reach * reach;
+    let bestD = Infinity;
     for (let i = 0; i < x.length; i++) {
       if (lit && !lit.nodes[i]) continue;
-      const d = (x[i] - px) ** 2 + (y[i] - py) ** 2;
-      if (d <= bestD) {
+      const d = Math.hypot(x[i] - px, y[i] - py);
+      if (d <= Math.max(5, r[i] + 2) && d < bestD) {
         best = i;
         bestD = d;
       }
@@ -331,7 +378,7 @@ export default function GenusTimeline({
         c.request();
         const s = screen.current;
         if (i === null) handlers.current.onHover(null, 0, 0);
-        else handlers.current.onHover(i, s.x[i], s.y[i] - Math.max(3, s.r));
+        else handlers.current.onHover(i, s.x[i], s.y[i] - Math.max(3, s.r[i]));
       },
       onSelect: (i) => handlers.current.onSelect(i),
       xOnly: true,

@@ -9,6 +9,36 @@ export const KIND_COLORS: Record<(typeof KINDS)[number], string> = {
   complex: '#97999a',
   hybrid: '#97999a',
 };
+// Intergeneric, as the pills show it: pink alone for a complex hybrid; for
+// a primary or natural hybrid, a gradient from pink at the top left to the
+// kind's blue at the bottom right.
+export const INTERGENERIC_COLOR = 'rgb(239, 133, 180)';
+export const ACCENT_PRIMARY = 1;
+export const ACCENT_NATURAL = 2;
+// The smallest dot radius, in pixels, worth a gradient.
+export const MIN_ACCENT_R = 2;
+
+// Fills a dot with its gradient, for `accent` ACCENT_PRIMARY or
+// ACCENT_NATURAL: one fill a dot, so only for the few that have one.
+export function fillAccent(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  accent: number,
+) {
+  const gradient = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  gradient.addColorStop(0, INTERGENERIC_COLOR);
+  gradient.addColorStop(
+    1,
+    KIND_COLORS[accent === ACCENT_PRIMARY ? 'primary' : 'natural'],
+  );
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
 export const SEED_COLOR = 'rgb(218, 112, 214)';
 export const POLLEN_COLOR = 'rgb(232, 160, 40)';
 

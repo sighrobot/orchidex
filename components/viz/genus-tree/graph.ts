@@ -31,6 +31,12 @@ export type Graph = {
   years: (number | null)[];
   // When registered, in years: the year and how far through it, or NaN.
   when: Float64Array;
+  // For a WCVP species or natural hybrid, when its name was published, as
+  // WCVP gives it, and the year that means.
+  publishedText: (string | null)[];
+  published: (number | null)[];
+  // 1 for an intergeneric orchid.
+  intergeneric: Uint8Array;
   // Why a hybrid is short of a parent (SEED_UNKNOWN etc.).
   flags: Uint8Array;
   // Each orchid's genus, by its place in `genera`: 0 is the tree's genus.
@@ -50,6 +56,16 @@ export type Graph = {
   childStart: Int32Array;
   childList: Int32Array; // edge indices
   indexOf: Map<string, number>;
+};
+
+// The year in WCVP's first_published: '(1892)' → 1892. A work that came
+// out later than the year it bears, '(1988 publ. 1989)', counts from when
+// it came out.
+const publishedYear = (text: string | null | undefined) => {
+  const m =
+    text?.match(/publ\. ((?:1[5-9]|20)\d\d)/) ??
+    text?.match(/(?:1[5-9]|20)\d\d/);
+  return m ? Number(m[1] ?? m[0]) : null;
 };
 
 export function buildGraph(
@@ -131,6 +147,9 @@ export function buildGraph(
         ? NaN
         : y + (doy ? (doy - 0.5) / (y % 4 === 0 ? 366 : 365) : 0.5),
     ),
+    publishedText: nodes.map((node) => node[9] || null),
+    published: nodes.map((node) => publishedYear(node[9])),
+    intergeneric: Uint8Array.from(nodes, (node) => (node[10] ? 1 : 0)),
     flags: Uint8Array.from(nodes, ([, , , , f]) => f ?? 0),
     genusOf,
     genera,

@@ -1,6 +1,11 @@
 import { KINDS as DOMINANCE } from 'components/viz/dominance/kinds';
 
-import { KIND_COLORS } from './draw';
+import {
+  ACCENT_NATURAL,
+  ACCENT_PRIMARY,
+  INTERGENERIC_COLOR,
+  KIND_COLORS,
+} from './draw';
 import type { Graph } from './graph';
 
 // What the genus tree's dots are coloured by: Orchidex's kind colours, or
@@ -20,7 +25,8 @@ export const COLOR_BY_LABELS: Record<ColorBy, string> = {
 // with none (species have no registrant) are grey.
 const NONE = '#97999a';
 
-// Legend entries before "and N more".
+// Registrants and originators in the legend before "and N more". Genera
+// are all listed.
 const MAX_KEYS = 6;
 
 // Kinds as the rest of Orchidex shows them; 'hybrid' with complex.
@@ -33,7 +39,8 @@ const KIND_KEY = [
 
 export type ColorKey = {
   label: string;
-  // None for the note on the rest, whose colors repeat.
+  // A CSS background: a color, or a gradient. None for the note on the
+  // rest, whose colors repeat.
   color?: string;
   italic?: boolean;
   // The names a grey swatch stands for.
@@ -46,6 +53,9 @@ export type Coloring = {
   // Each orchid's colour, by its place in `palette`.
   groupOf: Uint8Array;
   palette: string[];
+  // By kind: intergeneric primary and natural hybrids, drawn with a
+  // gradient (ACCENT_PRIMARY, ACCENT_NATURAL; 0 for none).
+  accentOf?: Uint8Array;
   key: ColorKey[];
 };
 
@@ -96,14 +106,42 @@ export function groupsOf(
 
 export function coloring(g: Graph, by: ColorBy): Coloring {
   if (by === 'kind') {
+    // KINDS' order, with 'hybrid' (last) folded into complex, and
+    // intergeneric complex hybrids pink, after them.
+    const pink = KIND_KEY.length;
+    const groupOf = new Uint8Array(g.n);
+    const accentOf = new Uint8Array(g.n);
+    // Which of the intergeneric styles the tree has, for the legend.
+    const has = new Set<string>();
+    for (let i = 0; i < g.n; i++) {
+      const kind = Math.min(g.kinds[i], 3);
+      const ig = g.intergeneric[i] && KIND_KEY[kind].kind !== 'species';
+      if (ig) has.add(KIND_KEY[kind].kind);
+      groupOf[i] = ig && KIND_KEY[kind].kind === 'complex' ? pink : kind;
+      if (ig && KIND_KEY[kind].kind === 'primary') accentOf[i] = ACCENT_PRIMARY;
+      if (ig && KIND_KEY[kind].kind === 'natural') accentOf[i] = ACCENT_NATURAL;
+    }
+    const key: ColorKey[] = KIND_KEY.map(({ kind, label }) => ({
+      label,
+      color: KIND_COLORS[kind],
+    }));
+    // The dots' gradients, as CSS for the swatches.
+    const gradient = (kind: 'primary' | 'natural') =>
+      `linear-gradient(to bottom right, ${INTERGENERIC_COLOR}, ${KIND_COLORS[kind]})`;
+    if (has.has('natural'))
+      key.push({ label: 'Intergeneric natural', color: gradient('natural') });
+    if (has.has('primary'))
+      key.push({ label: 'Intergeneric primary', color: gradient('primary') });
+    if (has.has('complex'))
+      key.push({ label: 'Intergeneric complex', color: INTERGENERIC_COLOR });
     return {
-      // KINDS' order, with 'hybrid' (last) folded into complex.
-      groupOf: Uint8Array.from(g.kinds, (k) => Math.min(k, 3)),
-      palette: KIND_KEY.map(({ kind }) => KIND_COLORS[kind]),
-      key: KIND_KEY.map(({ kind, label }) => ({
-        label,
-        color: KIND_COLORS[kind],
-      })),
+      groupOf,
+      palette: [
+        ...KIND_KEY.map(({ kind }) => KIND_COLORS[kind]),
+        INTERGENERIC_COLOR,
+      ],
+      accentOf,
+      key,
     };
   }
 
@@ -123,13 +161,14 @@ export function coloring(g: Graph, by: ColorBy): Coloring {
 
   const nameOf = (c: number) =>
     names[c] === 'na' ? 'Genus unknown' : (names[c] ?? '');
-  const key: ColorKey[] = order.slice(0, MAX_KEYS).map((c, k) => ({
+  const shown = by === 'genus' ? order.length : MAX_KEYS;
+  const key: ColorKey[] = order.slice(0, shown).map((c, k) => ({
     label: nameOf(c),
     color: colors[k % colors.length],
     italic: by === 'genus' && names[c] !== 'na',
     person: by === 'genus' ? undefined : c,
   }));
-  const rest = order.slice(MAX_KEYS);
+  const rest = order.slice(shown);
   if (rest.length)
     key.push({
       label: `and ${rest.length} more`,

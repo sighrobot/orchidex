@@ -407,7 +407,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   // Theme and lineage first, so a new layout can frame the lineage.
   React.useEffect(() => tree?.setTheme(theme), [tree, theme]);
   React.useEffect(
-    () => tree?.setColors(colors.groupOf, colors.palette),
+    () => tree?.setColors(colors.groupOf, colors.palette, colors.accentOf),
     [tree, colors],
   );
   React.useEffect(
@@ -699,7 +699,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
                 ) : (
                   <span className={style.cardMeta}>
                     {kindLabel(selected)}
-                    {graph.years[selected] ? `, ${graph.years[selected]}` : ''}
+                    {graph.years[selected]
+                      ? `, ${graph.years[selected]}`
+                      : graph.published[selected]
+                        ? `, published ${graph.published[selected]}`
+                        : ''}
                     {' · '}
                     <Link
                       href={makeHrefGrex({
@@ -821,6 +825,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               style={{ left: hovered.x, top: hovered.y }}
             >
               <GrexCompact grex={hoverGrex(hovered.i)} links={false} />
+              {graph.publishedText[hovered.i] && (
+                <div className={style.tooltipMeta}>
+                  First published {graph.publishedText[hovered.i]}
+                </div>
+              )}
             </div>
           )}
 

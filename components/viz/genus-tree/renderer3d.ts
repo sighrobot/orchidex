@@ -2,8 +2,10 @@ import { groupsOf } from './colorBy';
 import { KINDS, type Graph, type Lineage } from './graph';
 import type { Orientation } from './layout';
 import {
+  fillAccent,
   fitText,
   KIND_COLORS,
+  MIN_ACCENT_R,
   mixColor,
   POLLEN_COLOR,
   SEED_COLOR,
@@ -218,7 +220,11 @@ export class TreeCanvas3D {
   private fade: { lit: Lineage | null; focus: number; start: number } | null =
     null;
   private ghost: HTMLCanvasElement | null = null;
-  private colors: { groupOf: Uint8Array; palette: string[] } | null = null;
+  private colors: {
+    groupOf: Uint8Array;
+    palette: string[];
+    accentOf?: Uint8Array;
+  } | null = null;
   private focus = -1;
   private hover = -1;
 
@@ -903,9 +909,9 @@ export class TreeCanvas3D {
   }
 
   // Each orchid's colour, by its place in `palette`. Until it's given for
-  // the graph drawn, by kind.
-  setColors(groupOf: Uint8Array, palette: string[]) {
-    this.colors = { groupOf, palette };
+  // the graph drawn, by kind. `accentOf`: intergeneric gradients.
+  setColors(groupOf: Uint8Array, palette: string[], accentOf?: Uint8Array) {
+    this.colors = { groupOf, palette, accentOf };
     this.request();
   }
 
@@ -1700,6 +1706,19 @@ export class TreeCanvas3D {
       ctx.fillStyle = color;
       ctx.fill(path);
     });
+    // Intergeneric primary and natural hybrids' gradients, on round dots.
+    const accentOf = set?.accentOf;
+    if (accentOf) {
+      const round = this.interacting ? MOVING_ROUND_PX : MIN_ACCENT_R;
+      for (const i of members) {
+        if (!accentOf[i] || sd[i] <= 0) continue;
+        const r = this.dotR(i);
+        if (r < round) continue;
+        if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r)
+          continue;
+        fillAccent(ctx, sx[i], sy[i], r, accentOf[i]);
+      }
+    }
     // Hybrids short of a parent in the genus: hollowed out.
     const holes = new Path2D();
     let any = false;
