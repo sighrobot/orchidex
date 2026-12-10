@@ -168,13 +168,21 @@
 .tooltip {
   position: absolute;
   transform: translate(-50%, calc(-100% - 6px));
-  padding: 3px 8px;
+  padding: 5px 9px;
   border-radius: 4px;
   background: t.fg(0.9);
-  color: t.bg();
-  font-size: 13px;
+  color: t.bg(0.8);
+  font-size: 12px;
+  line-height: 1.45;
   white-space: nowrap;
   pointer-events: none;
+  z-index: 2;
+}
+
+.tooltipName {
+  color: t.bg();
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .findWrap {

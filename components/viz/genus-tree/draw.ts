@@ -30,9 +30,6 @@ export const mixColor = (a: string, b: string, t: number) => {
   return `rgb(${x.map((v, i) => Math.round(y[i] + (v - y[i]) * t)).join(',')})`;
 };
 
-// How dark a link is, as an opacity of the text colour, before crowding.
-export const EDGE_ALPHA = 0.18;
-
 // `text`, cut with an ellipsis to fit `room` pixels in ctx's font.
 export function fitText(
   ctx: CanvasRenderingContext2D,

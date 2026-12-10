@@ -2,7 +2,6 @@ import { groupsOf } from './colorBy';
 import { KINDS, type Graph, type Lineage } from './graph';
 import type { Orientation } from './layout';
 import {
-  EDGE_ALPHA,
   fitText,
   KIND_COLORS,
   mixColor,
@@ -36,12 +35,8 @@ const DOT = 7.5;
 const PADDING = 24;
 const CLICK_SLOP = 4;
 const IDLE_MS = 150;
-// While moving, at most this many links are drawn.
-const MOVING_EDGES = 8000;
 // While moving, dots narrower than this are drawn square.
 const MOVING_ROUND_PX = 4;
-const CROWD = 4000;
-const MIN_EDGE_ALPHA = 0.1;
 // Names show beside dots this many pixels wide or more.
 const MIN_NAMED_DOT = 16;
 // Dots this wide on screen read as dots; see frameNodes.
@@ -921,10 +916,6 @@ export class TreeCanvas3D {
     this.request();
   }
 
-  get labelled() {
-    return this.baseScale() * this.dot >= MIN_NAMED_DOT;
-  }
-
   // --- view ----------------------------------------------------------------
 
   // Pixels per world unit at the tree's centre, before zoom, are the same
@@ -1339,17 +1330,11 @@ export class TreeCanvas3D {
     const { sx, sy, sd, ss } = this;
     const lit = this.lit;
 
-    // Links, a sample of them while moving.
-    const stride =
-      this.interacting && g.m > MOVING_EDGES
-        ? Math.ceil(g.m / MOVING_EDGES)
-        : 1;
     const off = (i: number) =>
       sd[i] <= 0 || sx[i] < 0 || sx[i] > w || sy[i] < 0 || sy[i] > h;
-    let drawn = 0;
-    const edgePath = (pick: (e: number) => boolean, step: number) => {
+    const edgePath = (pick: (e: number) => boolean) => {
       const path = new Path2D();
-      for (let e = 0; e < g.m; e += step) {
+      for (let e = 0; e < g.m; e++) {
         if (!pick(e)) continue;
         const a = g.edgeParent[e];
         const b = g.edgeChild[e];
@@ -1357,24 +1342,17 @@ export class TreeCanvas3D {
         if (sd[a] <= 0 || sd[b] <= 0) continue;
         path.moveTo(sx[a], sy[a]);
         path.lineTo(sx[b], sy[b]);
-        drawn++;
       }
       return path;
     };
-    // With a lineage lit, only its links and orchids: the rest go.
-    const base = edgePath(lit ? () => false : () => true, stride);
-    ctx.lineWidth = 1;
-    // Opaque, mixed ahead: see mixColor.
-    ctx.strokeStyle = mixColor(
-      theme.fg,
-      theme.bg,
-      EDGE_ALPHA *
-        Math.max(
-          MIN_EDGE_ALPHA,
-          Math.min(1, Math.sqrt((CROWD / Math.max(1, drawn)) * stride)),
-        ),
-    );
-    ctx.stroke(base);
+    // Links only where they say something: a lit lineage's, and the
+    // hovered orchid's to its parents and children. Every link at once
+    // only tangles.
+    const hover = this.hover;
+    const linked = (e: number) =>
+      lit
+        ? !!lit.edges[e]
+        : g.edgeParent[e] === hover || g.edgeChild[e] === hover;
 
     // Plates far to near, each tinting what's behind it; then every dot,
     // far to near, over all of them, so none is hidden behind a plate.
@@ -1429,15 +1407,18 @@ export class TreeCanvas3D {
     }
     for (const p of dotted) this.dots(p.members, lit, named);
 
-    // The lineage over everything.
-    if (lit) {
+    // The lineage, or the hovered orchid's links, over everything: seed
+    // parents' links in one colour, pollen parents' in the other.
+    if (lit || hover >= 0) {
       ctx.lineWidth = 1.25;
       ctx.globalAlpha = LIT_EDGE_ALPHA;
       ctx.strokeStyle = SEED_COLOR;
-      ctx.stroke(edgePath((e) => !!lit.edges[e] && !!g.edgeSeed[e], 1));
+      ctx.stroke(edgePath((e) => linked(e) && !!g.edgeSeed[e]));
       ctx.strokeStyle = POLLEN_COLOR;
-      ctx.stroke(edgePath((e) => !!lit.edges[e] && !g.edgeSeed[e], 1));
+      ctx.stroke(edgePath((e) => linked(e) && !g.edgeSeed[e]));
       ctx.globalAlpha = 1;
+    }
+    if (lit) {
       const members: number[] = [];
       for (let i = 0; i < g.n; i++) if (lit.nodes[i]) members.push(i);
       this.dots(members, null, null);
@@ -1854,5 +1835,5 @@ export class TreeCanvas3D {
 }
 
 const fmt = new Intl.NumberFormat('en-US');
-const ordinal = (n: number) =>
+export const ordinal = (n: number) =>
   `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;

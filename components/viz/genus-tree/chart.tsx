@@ -56,7 +56,7 @@ import {
   defaultColorBy,
   type ColorBy,
 } from './colorBy';
-import { type Around, TreeCanvas3D } from './renderer3d';
+import { type Around, ordinal, TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
 
@@ -233,6 +233,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setParam(PARAMS.around, value === AROUND_DEFAULT ? null : value);
   };
   const bands = React.useMemo(() => orderBands(graph), [graph]);
+  const generationOf = React.useMemo(() => {
+    const gen = new Int32Array(graph.n);
+    bands.forEach((band, k) => band.forEach((i) => (gen[i] = k)));
+    return gen;
+  }, [graph, bands]);
   // A registrant's or originator's orchids lit, by name, so it lasts while
   // the tree loads; the selected orchid's lineage, when there is one, is
   // lit over it.
@@ -458,6 +463,57 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const isItalic = (i: number) => graph.kinds[i] <= 1;
   const kindLabel = (i: number) =>
     KIND_NAMES.find((l) => l.kind === KINDS[graph.kinds[i]])?.label ?? 'Hybrid';
+
+  // What hovering an orchid tells: its kind, year and generation; its
+  // seed parent and pollen parent; who registered and originated it.
+  const hoverCard = (i: number) => {
+    const parents: { seed: number | null; pollen: number | null } = {
+      seed: null,
+      pollen: null,
+    };
+    for (let k = graph.parentStart[i]; k < graph.parentStart[i + 1]; k++) {
+      const e = graph.parentList[k];
+      parents[graph.edgeSeed[e] ? 'seed' : 'pollen'] = graph.edgeParent[e];
+    }
+    const hybrid = graph.kinds[i] > 1 || parents.seed !== null;
+    const gen = generationOf[i];
+    const name = (j: number) => (
+      <span data-italic={isItalic(j)}>{graph.names[j]}</span>
+    );
+    const reg = graph.registrantOf[i];
+    const orig = graph.originatorOf[i];
+    return (
+      <>
+        <div className={style.tooltipName} data-italic={isItalic(i)}>
+          {graph.names[i]}
+        </div>
+        <div>
+          {[
+            kindLabel(i),
+            graph.years[i] ?? (hybrid ? 'No date' : null),
+            gen ? `${ordinal(gen)} gen.` : null,
+          ]
+            .filter((x) => x !== null)
+            .join(' · ')}
+        </div>
+        {hybrid &&
+          (['seed', 'pollen'] as const).map((role) => (
+            <div key={role}>
+              {role === 'seed' ? 'Seed parent' : 'Pollen parent'}:{' '}
+              {parents[role] === null ? 'unknown' : name(parents[role]!)}
+            </div>
+          ))}
+        {reg >= 0 && reg === orig ? (
+          <div>Registered and originated by {graph.people[reg]}</div>
+        ) : (
+          <>
+            {reg >= 0 && <div>Registered by {graph.people[reg]}</div>}
+            {orig >= 0 && <div>Originated by {graph.people[orig]}</div>}
+          </>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className={style.genusTree}>
@@ -721,13 +777,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             aria-busy={!data}
           />
 
-          {hovered && !tree?.labelled && (
+          {hovered && (
             <div
               className={style.tooltip}
               style={{ left: hovered.x, top: hovered.y }}
-              data-italic={isItalic(hovered.i)}
             >
-              {graph.names[hovered.i]}
+              {hoverCard(hovered.i)}
             </div>
           )}
 
