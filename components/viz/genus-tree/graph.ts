@@ -29,6 +29,8 @@ export type Graph = {
   names: string[];
   kinds: Uint8Array; // index into KINDS
   years: (number | null)[];
+  // When registered, in years: the year and how far through it, or NaN.
+  when: Float64Array;
   // Why a hybrid is short of a parent (SEED_UNKNOWN etc.).
   flags: Uint8Array;
   // Each orchid's genus, by its place in `genera`: 0 is the tree's genus.
@@ -124,6 +126,11 @@ export function buildGraph(
     names,
     kinds: Uint8Array.from(nodes, ([, , k]) => Math.max(0, KINDS.indexOf(k))),
     years: nodes.map(([, , , y]) => y),
+    when: Float64Array.from(nodes, ([, , , y, , , , , doy]) =>
+      y === null
+        ? NaN
+        : y + (doy ? (doy - 0.5) / (y % 4 === 0 ? 366 : 365) : 0.5),
+    ),
     flags: Uint8Array.from(nodes, ([, , , , f]) => f ?? 0),
     genusOf,
     genera,

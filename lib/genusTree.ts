@@ -12,7 +12,8 @@ export const POLLEN_UNKNOWN = 8;
 
 // One orchid in a genus tree: [id, epithet, kind, year registered or null,
 // flags as above, its genus's place in `genera`, its registrant's and its
-// originator's places in `people` (-1 for none)].
+// originator's places in `people` (-1 for none), and the day of the year
+// it was registered, 1 to 366, or null].
 export type GenusTreeNode = [
   string,
   string,
@@ -22,6 +23,7 @@ export type GenusTreeNode = [
   number,
   number,
   number,
+  (number | null)?,
 ];
 
 // A parent link between two orchids in the tree, by their place in

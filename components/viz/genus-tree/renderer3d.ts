@@ -564,10 +564,10 @@ export class TreeCanvas3D {
   // (species, natural hybrids) packed in the middle, then a ring per year
   // out to the newest. A year's ring is as wide as its busiest plate needs,
   // and the same on every plate, so a year lines up through the stack.
-  // Around a ring, orchids sit at their place in the band's order, so
-  // parents and children face the same way. Null if nothing has a date.
+  // Around a ring, orchids sit in date order, the ring going round once
+  // in its year. Null if nothing has a date.
   private byDate(bands: number[][], coreScale = 1): Plate[] | null {
-    const years = this.g!.years;
+    const { years, when } = this.g!;
     let first = Infinity;
     let last = -Infinity;
     for (const y of years) {
@@ -629,9 +629,6 @@ export class TreeCanvas3D {
 
     return bands.map((band, generation) => {
       const b = this.bandAt(generation, bands.length, gap);
-      // Each member's place in the band, 0 to 1: its angle.
-      const rank = new Map<number, number>();
-      band.forEach((i, k) => rank.set(i, k / Math.max(1, band.length)));
       const byYear: number[][] = Array.from({ length: span }, () => []);
       const undated: number[] = [];
       for (const i of band) {
@@ -644,10 +641,11 @@ export class TreeCanvas3D {
         at(b, i, pack * Math.sqrt(k + 0.5), k * GOLDEN);
       }
       byYear.forEach((members, t) => {
-        // Each to the ring with the most room left, so every ring spans
-        // the band's whole order; on it, the free slot nearest the
-        // orchid's angle.
+        // Earliest first, each to the ring with the most room left, so
+        // every ring spans the whole year; on it, the first free slot from
+        // how far through the year it was registered.
         const yr = rings[t];
+        members.sort((a, b) => when[a] - when[b]);
         for (const i of members) {
           let pick = -1;
           for (let j = 0; j < yr.length; j++)
@@ -660,7 +658,7 @@ export class TreeCanvas3D {
           const { r: radius, cap } = yr[pick];
           fill[t][pick]++;
           const free = taken[t][pick];
-          let slot = Math.round(rank.get(i)! * cap) % cap;
+          let slot = Math.round((when[i] - years[i]!) * cap) % cap;
           while (free[slot]) slot = (slot + 1) % cap;
           free[slot] = 1;
           at(b, i, radius, (slot / cap) * 2 * Math.PI);
@@ -684,11 +682,11 @@ export class TreeCanvas3D {
   // stratum before the first. Each stratum a disc whose rings are the
   // generations: species in the middle, each later generation a ring
   // further out, as wide as the generation is big, so seen from straight
-  // above no two orchids share a place. Around a ring, orchids sit at their
-  // place in the band's order, so parents and children face the same way.
-  // Null if nothing has a date.
+  // above no two orchids share a place. Around a ring, orchids sit in date
+  // order, the ring going round once in its stratum's years. Null if
+  // nothing has a date.
   private byStrata(bands: number[][]): Plate[] | null {
-    const years = this.g!.years;
+    const { years, when } = this.g!;
     let first = Infinity;
     let last = -Infinity;
     for (const y of years) {
@@ -748,7 +746,11 @@ export class TreeCanvas3D {
     bands.forEach((band, generation) => {
       const fill = rings[generation].map(() => 0);
       const taken = rings[generation].map(({ cap }) => new Uint8Array(cap));
-      band.forEach((i, k) => {
+      // Earliest first, so a slot taken pushes the later on round.
+      const order = band
+        .map((i, k) => ({ i, k }))
+        .sort((a, b) => (when[a.i] || 0) - (when[b.i] || 0) || a.k - b.k);
+      order.forEach(({ i, k }) => {
         const y = years[i];
         if (y === null) undated.push(i);
         else strata[Math.floor((y - start) / size)].push(i);
@@ -760,8 +762,9 @@ export class TreeCanvas3D {
           this.put(i, b, radius * Math.cos(a), radius * Math.sin(a));
           return;
         }
-        // To the ring with the most room left; on it, the free slot
-        // nearest the orchid's place in the band.
+        // To the ring with the most room left; on it, the first free slot
+        // from how far through its stratum's years it was registered (or,
+        // with no date, its place in the band).
         const gr = rings[generation];
         let pick = 0;
         for (let j = 1; j < gr.length; j++)
@@ -769,7 +772,12 @@ export class TreeCanvas3D {
         const { r: radius, cap } = gr[pick];
         fill[pick]++;
         const free = taken[pick];
-        let slot = Math.round((k / Math.max(1, band.length)) * cap) % cap;
+        const through =
+          y === null
+            ? k / Math.max(1, band.length)
+            : (when[i] - (start + Math.floor((y - start) / size) * size)) /
+              size;
+        let slot = Math.round(through * cap) % cap;
         while (free[slot]) slot = (slot + 1) % cap;
         free[slot] = 1;
         const a = (slot / cap) * 2 * Math.PI;
