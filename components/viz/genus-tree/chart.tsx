@@ -5,9 +5,7 @@ import Link from 'next/link';
 import {
   CalendarRange,
   Columns3,
-  Disc3,
   GitFork,
-  Layers,
   Maximize,
   Minus,
   Plus,
@@ -90,15 +88,14 @@ const RESTACK: Record<Stack, string> = {
   year: 'Generations down the stack, and a ring for each year',
 };
 
-// The URL keeps the stack, orientation, top view and orchid, so a link
-// opens the tree as it was shared. Defaults are left out. `view` is only
-// read, from links made before the views became one.
+// The URL keeps the stack, orientation, colours, person and orchid, so a
+// link opens the tree as it was shared. Defaults are left out. `view` is
+// only read, from links made before the views became one.
 const PARAMS = {
   orientation: 'layout',
   view: 'view',
   stack: 'stack',
   orchid: 'id',
-  flat: 'flat',
   color: 'color',
   person: 'person',
   role: 'role',
@@ -171,9 +168,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const [stack, setStack] = React.useState<Stack>('generation');
   const stackRef = React.useRef(stack);
   stackRef.current = stack;
-  const [flat, setFlat] = React.useState(false);
-  const flatRef = React.useRef(flat);
-  flatRef.current = flat;
   const [selected, setSelected] = React.useState<number | null>(null);
   const [hovered, setHovered] = React.useState<{
     i: number;
@@ -278,15 +272,13 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       setParam(PARAMS.view, null);
       if (v === 'strata') setParam(PARAMS.stack, 'year');
     }
-    // The refs too: the renderer, made in an effect below on this same
+    // The top view, since retired, leaves the URL.
+    setParam('flat', null);
+    // The ref too: the renderer, made in an effect below on this same
     // first pass, starts the way the URL says.
     if (v === 'strata' || params.get(PARAMS.stack) === 'year') {
       stackRef.current = 'year';
       setStack('year');
-    }
-    if (params.get(PARAMS.flat) === '1') {
-      flatRef.current = true;
-      setFlat(true);
     }
     const c = params.get(PARAMS.color);
     if (c && c in COLOR_BY_LABELS) setColorPick(c as ColorBy);
@@ -310,8 +302,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setWithAncestors(value);
     setParam(PARAMS.ancestors, value ? '1' : null);
   };
-  // After reading it above, so the first render doesn't wipe it.
-  React.useEffect(() => setParam(PARAMS.flat, flat ? '1' : null), [flat]);
 
   const changeOrientation = (value: Orientation) => {
     setOrientation(value);
@@ -331,15 +321,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       onSelect: (i: number | null) => select.current(i),
       onHover: (i: number | null, x: number, y: number) =>
         setHovered(i === null ? null : { i, x, y }),
-      onFlat: setFlat,
     };
     const next = new TreeCanvas3D(
       canvas,
       callbacks,
       stackRef.current === 'year' ? 'strata' : 'date',
     );
-    // The top view lasts until it's turned off, across visits.
-    if (flatRef.current) next.setFlat(true, false);
     setTree(next);
     setHovered(null);
     return () => next.destroy();
@@ -406,14 +393,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       true,
     );
   }, [selected, graph]);
-
-  // What the stack is made of, for the top-view button.
-  const [layer, layers] =
-    stack === 'year' ? ['stratum', 'strata'] : ['generation', 'generations'];
-
-  const toggleFlat = () => {
-    tree?.setFlat(!flat);
-  };
 
   // Picking an orchid, in the tree or the search, lights its lineage and
   // names it in the search. The view stays; the fit button frames it.
@@ -739,24 +718,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               }
             >
               {stack === 'generation' ? <CalendarRange /> : <GitFork />}
-            </Button>
-            <Button
-              variant='outline'
-              size='icon'
-              aria-label={
-                flat
-                  ? `Spread the ${layers} apart`
-                  : `Look straight down, every ${layer} in one disc`
-              }
-              title={
-                flat
-                  ? `Spread the ${layers} apart`
-                  : `Look straight down, every ${layer} in one disc`
-              }
-              aria-pressed={flat}
-              onClick={toggleFlat}
-            >
-              {flat ? <Layers /> : <Disc3 />}
             </Button>
           </div>
         </div>

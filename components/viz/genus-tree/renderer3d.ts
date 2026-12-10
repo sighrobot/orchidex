@@ -20,12 +20,11 @@ import {
 //
 // Drag across the stack to spin it on its axis and along it to ride up and
 // down it; cmd- or ctrl-drag, or two fingers together, to tilt it; wheel or
-// pinch to zoom. setFlat looks straight down the stack and back.
+// pinch to zoom.
 
 type Callbacks = {
   onSelect: (i: number | null) => void;
   onHover: (i: number | null, x: number, y: number) => void;
-  onFlat?: (on: boolean) => void;
 };
 
 // Spacing of dots on a plate, and their size in strata, in world units.
@@ -61,10 +60,6 @@ const VIEWS: Record<Orientation, { yaw: number; pitch: number }> = {
   vertical: { yaw: 0.6, pitch: 0 },
   horizontal: { yaw: 0, pitch: 0.28 },
 };
-// The top view's distance, as a multiple of the usual: far enough that
-// plates nearer the camera are drawn barely bigger, so they line up.
-const FLAT_DIST = 40;
-const FLAT_MS = 700;
 const MORPH_MS = 900;
 // A new lineage or highlight fades in over the last.
 const FADE_MS = 280;
@@ -216,12 +211,6 @@ export class TreeCanvas3D {
   private bands: number[][] = [];
   private morph: { t: number; plates: Plate[] } | null = null;
   private morphAnim = 0;
-  // Seen from straight above (or along), the plates on top of each other,
-  // from far enough that they line up; and the distance otherwise.
-  private flat = false;
-  // 0 to 1: how far depth is ignored, so from straight above every plate
-  // is drawn the same size and a place on one lines up with all the others.
-  private ortho = 0;
   // The eye's place along the stack, in world units: dragging along the
   // stack moves it, so each plate in turn is seen edge on mid-canvas.
   private ride = 0;
@@ -289,8 +278,7 @@ export class TreeCanvas3D {
     this.bands = bands;
     this.orientation = orientation;
     this.layOut(bands);
-    if (this.flat && !this.canFlatten) this.setFlat(false, false);
-    const view = this.flat ? this.topView() : this.sideView();
+    const view = this.sideView();
     this.yaw = view.yaw;
     this.pitch = view.pitch;
     this.reframe();
@@ -319,7 +307,6 @@ export class TreeCanvas3D {
       panY: this.panY,
     };
     this.layOut(this.bands);
-    if (this.flat && !this.canFlatten) this.setFlat(false, false);
     // Where the camera ends up, from where it's seen now.
     this.reframe();
     if (
@@ -424,25 +411,17 @@ export class TreeCanvas3D {
     this.ride = 0;
     // Far enough for a gentle perspective.
     this.baseDist = r * 2.6;
-    this.dist = this.flat ? this.baseDist * FLAT_DIST : this.baseDist;
+    this.dist = this.baseDist;
   }
 
-  // Each plate's rings with orchids on them, and all plates' together for
-  // the top view, where the plates are one disc. Each plate ends at the
-  // outer edge of its outermost ring, its name still by the full disc's,
-  // so the names line up.
-  private allRings: Uint8Array | null = null;
+  // Each plate's rings with orchids on them, and how far out they reach.
   private markRings(bands: number[][]) {
     const g = this.g!;
     const t = this.time;
     const size = t ? t.last - t.first + 1 : this.gens ? bands.length : 0;
-    if (!size) {
-      this.allRings = null;
-      return;
-    }
+    if (!size) return;
     const gen = new Int32Array(g.n);
     if (!t) bands.forEach((band, k) => band.forEach((i) => (gen[i] = k)));
-    const all = new Uint8Array(size);
     // Where each ring ends, from a plate's centre.
     const end = (k: number) =>
       t
@@ -463,7 +442,7 @@ export class TreeCanvas3D {
             : g.years[i]! - t.first
           : gen[i];
         if (k >= 0) {
-          rings[k] = all[k] = 1;
+          rings[k] = 1;
           radius = Math.max(radius, end(k));
         }
         radius = Math.max(radius, Math.hypot(across[i], this.wz[i]));
@@ -471,12 +450,10 @@ export class TreeCanvas3D {
       p.rings = rings;
       p.radius = radius;
     }
-    this.allRings = all;
   }
 
   // Each plate's outline: out to its outermost ring with orchids, with
-  // room for a dot; its name, and the top view's one disc, by the
-  // biggest's.
+  // room for a dot; its name by the biggest's, so the names line up.
   private sizePlates() {
     const margin = Math.max(SPACING, this.dot);
     const sized = this.plates.filter((p) => p.radius !== undefined);
@@ -858,8 +835,7 @@ export class TreeCanvas3D {
   // --- view ----------------------------------------------------------------
 
   // Pixels per world unit at the tree's centre, before zoom, are the same
-  // however far the camera stands: backing off (the top view) flattens
-  // the perspective without shrinking the tree.
+  // however far the camera stands.
   private get focal() {
     return ((Math.min(this.w, this.h) || 600) * this.dist) / this.baseDist;
   }
@@ -921,7 +897,6 @@ export class TreeCanvas3D {
     // edges along it, to ride through, rather than shrink to a sliver: only
     // as far as it takes for its dots to be READABLE_DOT_PX wide. A stack
     // whose dots read already just fits.
-    const side = !this.flat && this.ortho === 0;
     const vertical = this.orientation === 'vertical';
     const fitX = (this.w - 2 * pad) / Math.max(1, x1 - x0);
     const fitY = (this.h - 2 * pad) / Math.max(1, y1 - y0);
@@ -930,7 +905,7 @@ export class TreeCanvas3D {
     const z = Math.min(
       maxFit,
       fitAcross,
-      side ? Math.max(fitAlong, Math.min(3 * fitAlong, readable)) : fitAlong,
+      Math.max(fitAlong, Math.min(3 * fitAlong, readable)),
     );
     this.go(z, -((x0 + x1) / 2) * z, -((y0 + y1) / 2) * z, animate);
     return z;
@@ -944,95 +919,10 @@ export class TreeCanvas3D {
     return { yaw: view.yaw, pitch: view.pitch, dist: this.baseDist };
   }
 
-  // Straight down the generations, the first nearest: the plates collapse
-  // into one disc. From far off, so nearer plates aren't drawn bigger.
-  private topView() {
-    return this.orientation === 'vertical'
-      ? { yaw: this.yaw, pitch: Math.PI / 2, dist: this.baseDist * FLAT_DIST }
-      : { yaw: -Math.PI / 2, pitch: 0, dist: this.baseDist * FLAT_DIST };
-  }
-
-  get canFlatten() {
-    return !!(this.time || this.gens);
-  }
-
-  // Turns to look straight down the stack, every generation collapsed
-  // into one disc of rings, or back to the stack.
-  setFlat(on: boolean, animate = true) {
-    // Before a graph, only noted: setGraph starts from the top then.
-    if (on && this.g && !this.canFlatten) return;
-    this.flat = on;
-    this.cb.onFlat?.(on);
-    if (!this.g || !this.w) {
-      this.ortho = on ? 1 : 0;
-      return;
-    }
-    const to = on ? this.topView() : this.sideView();
-    // Where the camera ends up: frame the tree from there.
-    const from = {
-      ride: this.ride,
-      ortho: this.ortho,
-      yaw: this.yaw,
-      pitch: this.pitch,
-      dist: this.dist,
-      zoom: this.zoom,
-      panX: this.panX,
-      panY: this.panY,
-    };
-    this.ortho = on ? 1 : 0;
-    this.ride = 0;
-    this.yaw = to.yaw;
-    this.pitch = to.pitch;
-    this.dist = to.dist;
-    this.zoom = 1;
-    this.panX = 0;
-    this.panY = 0;
-    this.reframe();
-    const end = {
-      ...to,
-      ride: 0,
-      ortho: on ? 1 : 0,
-      zoom: this.zoom,
-      panX: this.panX,
-      panY: this.panY,
-    };
-    if (
-      !animate ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      this.request();
-      return;
-    }
-    Object.assign(this, from);
-    cancelAnimationFrame(this.anim);
-    const start = performance.now();
-    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-    const step = (now: number) => {
-      const t = ease(Math.min(1, (now - start) / FLAT_MS));
-      this.ortho = lerp(from.ortho, end.ortho, t);
-      this.ride = lerp(from.ride, end.ride, t);
-      this.yaw = lerp(from.yaw, end.yaw, t);
-      this.pitch = lerp(from.pitch, end.pitch, t);
-      this.dist = Math.exp(lerp(Math.log(from.dist), Math.log(end.dist), t));
-      this.zoom = Math.exp(lerp(Math.log(from.zoom), Math.log(end.zoom), t));
-      this.panX = lerp(from.panX, end.panX, t);
-      this.panY = lerp(from.panY, end.panY, t);
-      this.touch();
-      this.draw();
-      if (t < 1) this.anim = requestAnimationFrame(step);
-    };
-    this.anim = requestAnimationFrame(step);
-  }
-
   // A drag: along the stack, the eye rides up and down it (left and right
   // when horizontal); across it, the stack spins on its own axis, at the
-  // zoom it's at. From the top, the picture moves, to look round the disc.
+  // zoom it's at.
   private move(dx: number, dy: number) {
-    if (this.flat || this.ortho > 0) {
-      this.panX += dx;
-      this.panY += dy;
-      return;
-    }
     const perPx = 1 / Math.max(1e-6, this.baseScale());
     const ride = (r: number) =>
       (this.ride = Math.max(-this.reach, Math.min(this.reach, r)));
@@ -1046,9 +936,7 @@ export class TreeCanvas3D {
     }
   }
 
-  // The top view stays put: only the disc button leaves it.
   private turn(dx: number, dy: number) {
-    if (this.flat || this.ortho > 0) return;
     this.yaw -= dx * 0.008; // the near side follows the finger
     // Upright, past the top or bottom turns it over; lying down, pitch only
     // spins it on its axis.
@@ -1140,7 +1028,7 @@ export class TreeCanvas3D {
       const y2 = y * cp + z1 * sp;
       const d = dist + (z1 * cp - y * sp);
       sd[i] = d;
-      const s = f / (d + (dist - d) * this.ortho);
+      const s = f / d;
       ss[i] = s;
       sx[i] = cx + x1 * s;
       sy[i] = cy - y2 * s;
@@ -1158,7 +1046,7 @@ export class TreeCanvas3D {
     const z1 = -x * syw + z * cyw;
     const y2 = y * cp + z1 * sp;
     const d = this.dist + (z1 * cp - y * sp);
-    const s = (this.focal * this.zoom) / (d + (this.dist - d) * this.ortho);
+    const s = (this.focal * this.zoom) / d;
     return {
       x: this.w / 2 + this.panX + x1 * s,
       y: this.h / 2 + this.panY - y2 * s,
@@ -1416,7 +1304,6 @@ export class TreeCanvas3D {
       : order.map(({ p, d }) => ({ p, d, a: 1, old: false }));
     const named: number[] = [];
     const plateFill = mixColor(theme.fg, theme.bg, 0.06);
-    let ringsDrawn = false;
     const dotted: Plate[] = [];
     for (const { p, a, old } of layers) {
       if (old && p.bare) continue;
@@ -1424,29 +1311,11 @@ export class TreeCanvas3D {
         dotted.push(p);
         continue;
       }
-      // From the top, the plates as one disc, as big as the biggest.
-      const c = ((this.flat && p.rim) || p.corners).map((q) =>
-        this.projectPoint(q),
-      );
+      const c = p.corners.map((q) => this.projectPoint(q));
       if (c.some((q) => q.d <= 0)) continue;
       ctx.beginPath();
       c.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
       ctx.closePath();
-      // From the top, the plates are one disc: its outline and rings once,
-      // under every dot, and no fills to grey it over.
-      if (this.flat) {
-        if (!ringsDrawn && !old) {
-          ctx.globalAlpha = 0.25;
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = theme.fg;
-          ctx.stroke();
-          if (!morph) this.ringLines(p, true);
-          ringsDrawn = true;
-        }
-        ctx.globalAlpha = 1;
-        if (!old) dotted.push(p);
-        continue;
-      }
       // One fill: the background, tinted, over most of what's behind.
       ctx.fillStyle = plateFill;
       ctx.globalAlpha = PLATE_ALPHA * a;
@@ -1484,14 +1353,12 @@ export class TreeCanvas3D {
     this.ring(this.hover, 1.5);
     this.ring(this.focus, 3);
     this.names(named);
-    // From the top the plates' names would sit on top of each other.
-    if (this.flat || this.ortho > 0 || morph) this.nameBoxes.length = 0;
+    if (morph) this.nameBoxes.length = 0;
     else this.plateNames(order.map((o) => o.p));
   }
 
-  // In the top view, one disc for all the plates, with all their rings.
-  private ringLines(p: Plate, all = false) {
-    const on = (all ? this.allRings : p.rings) ?? null;
+  private ringLines(p: Plate) {
+    const on = p.rings ?? null;
     if (!on) return;
     if (this.time) this.yearLines(p, on);
     else if (this.gens) this.genLines(p, on);
