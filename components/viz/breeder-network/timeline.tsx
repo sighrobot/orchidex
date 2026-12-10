@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { fitText, mixColor, POLLEN_COLOR, SEED_COLOR } from '../genus-tree/draw';
 import treeStyle from '../genus-tree/style.module.scss';
 import { partners } from './graph';
-import { PanZoomCanvas } from './panzoom';
+import { PanZoomCanvas } from '../panzoom';
 import type { ViewProps } from './views';
 
 // Every breeder by when they bred (the median year of their registrations,

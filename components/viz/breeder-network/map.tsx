@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { fitText, mixColor, POLLEN_COLOR, SEED_COLOR } from '../genus-tree/draw';
 import treeStyle from '../genus-tree/style.module.scss';
 import { ForceLayout } from './force';
-import { PanZoomCanvas } from './panzoom';
+import { PanZoomCanvas } from '../panzoom';
 import style from './style.module.scss';
 import type { ViewProps } from './views';
 

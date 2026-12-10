@@ -320,3 +320,33 @@
   color: t.fg(0.7);
   cursor: pointer;
 }
+
+// 3D or Timeline.
+.modes {
+  display: inline-flex;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  overflow: hidden;
+
+  button {
+    padding: 4px 12px;
+    font-size: 13px;
+    color: t.fg(0.7);
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid t.fg(0.15);
+    }
+
+    &[aria-pressed='true'] {
+      background: t.fg(0.08);
+      color: t.fg();
+    }
+  }
+}
+
+// What a view hides: [hidden] alone loses to the classes' display.
+.bar [hidden],
+.canvasWrap [hidden] {
+  display: none;
+}

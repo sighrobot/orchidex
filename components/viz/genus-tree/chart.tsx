@@ -58,6 +58,7 @@ import {
 } from './colorBy';
 import { type Around, TreeCanvas3D } from './renderer3d';
 import Find from './find';
+import GenusTimeline from './timeline';
 import style from './style.module.scss';
 
 // For the selected orchid's details.
@@ -92,6 +93,7 @@ const RESTACK: Record<Stack, string> = {
 // link opens the tree as it was shared. Defaults are left out. `view` is
 // only read, from links made before the views became one.
 const PARAMS = {
+  mode: 'mode',
   orientation: 'layout',
   view: 'view',
   stack: 'stack',
@@ -102,6 +104,17 @@ const PARAMS = {
   role: 'role',
   ancestors: 'anc',
 };
+
+// The tree in 3D, or flat on a timeline: years across, generations down.
+type Mode = '3d' | 'timeline';
+const MODES: { mode: Mode; label: string; title: string }[] = [
+  { mode: '3d', label: '3D', title: 'Generations or years stacked in 3D' },
+  {
+    mode: 'timeline',
+    label: 'Timeline',
+    title: 'Registered across, by generation down',
+  },
+];
 
 // Where orchids sit round their rings. Genus only for trees with
 // orchids of other genera.
@@ -181,6 +194,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const themeName = useResolvedTheme();
   const theme = THEMES[themeName];
 
+  const [mode, setMode] = React.useState<Mode>('3d');
   const [orientation, setOrientation] = React.useState<Orientation>('vertical');
   const [stack, setStack] = React.useState<Stack>('generation');
   const stackRef = React.useRef(stack);
@@ -296,6 +310,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   // The settings from the URL, once on arrival.
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get(PARAMS.mode) === 'timeline') setMode('timeline');
     const o = params.get(PARAMS.orientation);
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
     // Views since merged into one (3d-year, strata) or retired (3d,
@@ -341,6 +356,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const changeAncestors = (value: boolean) => {
     setWithAncestors(value);
     setParam(PARAMS.ancestors, value ? '1' : null);
+  };
+
+  const changeMode = (value: Mode) => {
+    setMode(value);
+    setHovered(null);
+    setParam(PARAMS.mode, value === '3d' ? null : value);
   };
 
   const changeOrientation = (value: Orientation) => {
@@ -559,7 +580,23 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       )}
 
       <div className={style.bar}>
-        <label className={style.colorBy}>
+        <div className={style.modes} role='group' aria-label='View'>
+          {MODES.map((m) => (
+            <button
+              key={m.mode}
+              type='button'
+              title={m.title}
+              aria-pressed={mode === m.mode}
+              onClick={() => changeMode(m.mode)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <label
+          className={style.colorBy}
+          hidden={mode !== '3d'}
+        >
           Position by
           <Select
             value={around}
@@ -757,7 +794,20 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
         )}
 
         <div className={style.canvasWrap}>
+          {data && mode === 'timeline' && (
+            <GenusTimeline
+              graph={graph}
+              bands={bands}
+              lit={lit}
+              focus={selected ?? -1}
+              colors={colors}
+              theme={theme}
+              onSelect={(i) => select.current(i)}
+              onHover={(i, x, y) => setHovered(i === null ? null : { i, x, y })}
+            />
+          )}
           <canvas
+            hidden={mode !== '3d'}
             className={style.canvas}
             ref={canvasRef}
             role='img'
@@ -774,7 +824,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
             </div>
           )}
 
-          <div className={style.zoom}>
+          <div className={style.zoom} hidden={mode !== '3d'}>
             <Button
               variant='outline'
               size='icon'

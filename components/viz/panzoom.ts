@@ -1,7 +1,7 @@
 // A plain 2D canvas that pans and zooms, for the breeder network's map and
-// timeline. The view draws in world units through `view` (screen = world ×
-// k + offset); the canvas finds what's under the pointer through `pick`,
-// in screen pixels.
+// timeline and the genus tree's timeline. The view draws in world units
+// through `view` (screen = world × k + offset); the canvas finds what's
+// under the pointer through `pick`, in screen pixels.
 //
 // Drag to pan, wheel or pinch to zoom; a click picks. With `xOnly`, only
 // the x axis pans and zooms (a timeline's years).
