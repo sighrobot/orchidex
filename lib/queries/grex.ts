@@ -59,3 +59,50 @@ export const queryGrexChild = (s: string, p: string): Promise<Grex[]> =>
      )`,
     [s.trim(), p.trim()],
   );
+
+// An orchid with its parents and grandparents, for its preview image; null
+// where no edge names one.
+export type TreeNode = Pick<
+  Grex,
+  'genus' | 'epithet' | 'kind' | 'is_intergeneric'
+> & {
+  seed?: TreeNode | null;
+  pollen?: TreeNode | null;
+};
+export type GrexTree = Grex & {
+  seed: TreeNode | null;
+  pollen: TreeNode | null;
+};
+
+const treeNode = (a: string) =>
+  `jsonb_build_object('genus', ${a}.genus, 'epithet', ${a}.epithet, 'kind', ${a}.kind, 'is_intergeneric', ${a}.is_intergeneric)`;
+
+// The parent in `role` of the row aliased `child`, as GREX_JOINS picks it.
+const treeParent = (
+  child: string,
+  role: 'seed' | 'pollen',
+  a: string,
+  more = '',
+) =>
+  `(SELECT ${treeNode(a)}${more}
+    FROM core.edge e_${a} JOIN core.node ${a} ON ${a}.id = e_${a}.parent_id
+    WHERE e_${a}.child_id = ${child}.id AND e_${a}.role = '${role}'
+    ORDER BY ${a}.id
+    LIMIT 1)`;
+
+const withParents = (a: string) =>
+  ` || jsonb_build_object('seed', ${treeParent(a, 'seed', `${a}s`)}, 'pollen', ${treeParent(a, 'pollen', `${a}p`)})`;
+
+export const queryGrexTree = async (
+  id: string,
+): Promise<GrexTree | undefined> => {
+  const [grex] = await queryOrThrow(
+    `SELECT ${GREX_COLUMNS},
+       ${treeParent('n', 'seed', 'ts', withParents('ts'))} AS seed,
+       ${treeParent('n', 'pollen', 'tp', withParents('tp'))} AS pollen
+     FROM core.node n ${GREX_JOINS}
+     WHERE n.id = $1`,
+    [id],
+  );
+  return grex as GrexTree | undefined;
+};
