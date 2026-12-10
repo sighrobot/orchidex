@@ -56,7 +56,7 @@ import {
   defaultColorBy,
   type ColorBy,
 } from './colorBy';
-import { TreeCanvas3D } from './renderer3d';
+import { type Around, TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
 
@@ -97,10 +97,27 @@ const PARAMS = {
   stack: 'stack',
   orchid: 'id',
   color: 'color',
+  around: 'around',
   person: 'person',
   role: 'role',
   ancestors: 'anc',
 };
+
+// Where orchids sit round their rings. Genus only for trees with
+// orchids of other genera.
+const AROUND_LABELS: Record<Around, string> = {
+  lineage: 'Lineage',
+  date: 'Date',
+  registrant: 'Registrant',
+  originator: 'Originator',
+  genus: 'Genus',
+  kind: 'Kind',
+};
+const AROUND_DEFAULT: Around = 'date';
+const aroundOptions = (g: { genera: string[] }): Around[] =>
+  (Object.keys(AROUND_LABELS) as Around[]).filter(
+    (a) => a !== 'genus' || g.genera.length > 1,
+  );
 
 // The person highlight's role switch.
 const ROLES: { role: PersonRole; label: string; verb: string }[] = [
@@ -202,6 +219,19 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setColorPick(value);
     setParam(PARAMS.color, value === colorDefault ? null : value);
   };
+  // Where orchids sit round their rings: picked, or by date. A pick the
+  // tree doesn't offer falls back to date.
+  const [aroundPick, setAroundPick] = React.useState<Around | null>(null);
+  const aroundRef = React.useRef<Around>(AROUND_DEFAULT);
+  const aroundChoices = aroundOptions(graph);
+  const around =
+    aroundPick && aroundChoices.includes(aroundPick)
+      ? aroundPick
+      : AROUND_DEFAULT;
+  const changeAround = (value: Around) => {
+    setAroundPick(value);
+    setParam(PARAMS.around, value === AROUND_DEFAULT ? null : value);
+  };
   const bands = React.useMemo(() => orderBands(graph), [graph]);
   // A registrant's or originator's orchids lit, by name, so it lasts while
   // the tree loads; the selected orchid's lineage, when there is one, is
@@ -256,8 +286,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       setColorPick(null);
       setParam(PARAMS.color, null);
     }
+    if (aroundPick && !aroundChoices.includes(aroundPick)) {
+      setAroundPick(null);
+      setParam(PARAMS.around, null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, graph, person, colorPick]);
+  }, [data, graph, person, colorPick, aroundPick]);
 
   // The settings from the URL, once on arrival.
   React.useEffect(() => {
@@ -282,6 +316,12 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     }
     const c = params.get(PARAMS.color);
     if (c && c in COLOR_BY_LABELS) setColorPick(c as ColorBy);
+    // The ref too, so the renderer starts that way.
+    const a = params.get(PARAMS.around);
+    if (a && a in AROUND_LABELS) {
+      aroundRef.current = a as Around;
+      setAroundPick(a as Around);
+    }
     const who = params.get(PARAMS.person);
     if (who) setPerson(who);
     const r = params.get(PARAMS.role);
@@ -326,6 +366,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       canvas,
       callbacks,
       stackRef.current === 'year' ? 'strata' : 'date',
+      aroundRef.current,
     );
     setTree(next);
     setHovered(null);
@@ -336,6 +377,11 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   React.useEffect(() => {
     tree?.setArrangement(stack === 'year' ? 'strata' : 'date');
   }, [tree, stack]);
+
+  // Moving round the rings, each orchid slides to its new place.
+  React.useEffect(() => {
+    tree?.setAround(around);
+  }, [tree, around]);
 
   // Theme and lineage first, so a new layout can frame the lineage.
   React.useEffect(() => tree?.setTheme(theme), [tree, theme]);
@@ -469,6 +515,24 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       )}
 
       <div className={style.bar}>
+        <label className={style.colorBy}>
+          Position by
+          <Select
+            value={around}
+            onValueChange={(v) => changeAround(v as Around)}
+          >
+            <SelectTrigger size='sm' aria-label='Position by'>
+              <SelectValue>{AROUND_LABELS[around]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {aroundChoices.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {AROUND_LABELS[option]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </label>
         <label className={style.colorBy}>
           Color by
           <Select

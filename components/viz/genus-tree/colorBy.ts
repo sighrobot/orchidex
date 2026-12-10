@@ -63,6 +63,37 @@ const listed = (names: string[]) =>
     ? `${names.slice(0, MAX_LISTED).join(', ')} and ${names.length - MAX_LISTED} more`
     : names.join(', ');
 
+// Each orchid's group (genus, registrant, originator or kind; -1 for
+// none), and the groups in order: kinds as Orchidex lists them ('hybrid'
+// with complex), the rest most orchids first, the tree's own genus always
+// first.
+export function groupsOf(
+  g: Graph,
+  by: ColorBy,
+): { of: ArrayLike<number>; order: number[] } {
+  if (by === 'kind')
+    return {
+      of: Uint8Array.from(g.kinds, (k) => Math.min(k, 3)),
+      order: KIND_KEY.map((_, k) => k),
+    };
+  const of =
+    by === 'genus'
+      ? g.genusOf
+      : by === 'registrant'
+        ? g.registrantOf
+        : g.originatorOf;
+  const counts = new Map<number, number>();
+  for (let i = 0; i < g.n; i++)
+    if (of[i] >= 0) counts.set(of[i], (counts.get(of[i]) ?? 0) + 1);
+  const order = Array.from(counts.keys()).sort(
+    (a, b) =>
+      (by === 'genus' ? Number(b === 0) - Number(a === 0) : 0) ||
+      counts.get(b)! - counts.get(a)! ||
+      a - b,
+  );
+  return { of, order };
+}
+
 export function coloring(g: Graph, by: ColorBy): Coloring {
   if (by === 'kind') {
     return {
@@ -76,24 +107,9 @@ export function coloring(g: Graph, by: ColorBy): Coloring {
     };
   }
 
-  const [of, names] =
-    by === 'genus'
-      ? [g.genusOf, g.genera]
-      : by === 'registrant'
-        ? [g.registrantOf, g.people]
-        : [g.originatorOf, g.people];
+  const names = by === 'genus' ? g.genera : g.people;
   const colors = DOMINANCE[by].palette;
-
-  const counts = new Map<number, number>();
-  for (let i = 0; i < g.n; i++)
-    if (of[i] >= 0) counts.set(of[i], (counts.get(of[i]) ?? 0) + 1);
-  // Most orchids first; the tree's own genus always first.
-  const order = Array.from(counts.keys()).sort(
-    (a, b) =>
-      (by === 'genus' ? Number(b === 0) - Number(a === 0) : 0) ||
-      counts.get(b)! - counts.get(a)! ||
-      a - b,
-  );
+  const { of, order } = groupsOf(g, by);
   const rank = new Map(order.map((c, k) => [c, k]));
   // One palette entry per color, the last for orchids with none.
   const none = colors.length;

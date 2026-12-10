@@ -1,3 +1,4 @@
+import { groupsOf } from './colorBy';
 import { KINDS, type Graph, type Lineage } from './graph';
 import type { Orientation } from './layout';
 import {
@@ -73,6 +74,18 @@ const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 // Every arrangement sits on a honeycomb, each orchid a hexagonal cell.
 export type Arrangement = 'date' | 'strata';
 
+// Where orchids sit round their rings: by the band's order, so parents
+// and children face the same way; by date, a ring going round once in
+// its years; or in a slice for each registrant, originator, genus or
+// kind, as big as its share of the tree, by date within it.
+export type Around =
+  | 'lineage'
+  | 'date'
+  | 'registrant'
+  | 'originator'
+  | 'genus'
+  | 'kind';
+
 // Strata are this many years thick: the fewest that makes no more than
 // MAX_STRATA of them.
 const STRATA_YEARS = [1, 2, 5, 10, 20, 25, 50, 100];
@@ -136,6 +149,36 @@ function ringsFor(count: number) {
   while (cellsTo(k) < count) k++;
   return k;
 }
+// Rings of cells filled an orchid at a time: each to the ring with the
+// most room left, so every ring goes all the way round; on it, the first
+// free cell from `f` (0 to 1) of the way round.
+function ringFiller(rings: { k: number; cap: number }[]) {
+  const fill = rings.map(() => 0);
+  const taken = rings.map(({ cap }) => new Uint8Array(cap));
+  return (f: number): [number, number] => {
+    let pick = 0;
+    for (let j = 1; j < rings.length; j++)
+      if (
+        fill[j] < rings[j].cap &&
+        (fill[pick] >= rings[pick].cap ||
+          fill[j] / rings[j].cap < fill[pick] / rings[pick].cap)
+      )
+        pick = j;
+    const { k, cap } = rings[pick];
+    fill[pick]++;
+    const free = taken[pick];
+    let slot = Number.isFinite(f)
+      ? ((Math.round(f * cap) % cap) + cap) % cap
+      : 0;
+    for (let n = 0; free[slot] && n < cap; n++) slot = (slot + 1) % cap;
+    free[slot] = 1;
+    return hexCell(k, slot);
+  };
+}
+// Ring 0 (the middle cell) out to ring k, as rings to fill.
+const coreRings = (k: number) =>
+  Array.from({ length: k + 1 }, (_, r) => ({ k: r, cap: Math.max(1, 6 * r) }));
+
 // The c-th cell spiralling out from the middle.
 function spiralCell(c: number): [number, number] {
   if (c <= 0) return [0, 0];
@@ -224,6 +267,9 @@ export class TreeCanvas3D {
   private ss = new Float32Array(0); // pixels per world unit
   private plates: Plate[] = [];
   private arrangement: Arrangement;
+  private around: Around = 'date';
+  // In a slice for a group: each orchid's place round, 0 to 1.
+  private slice: Float64Array | null = null;
   private time: TimeRings | null = null;
   private gens: GenRings | null = null;
   // Where this frame's plate names went, for the year labels to avoid.
@@ -278,8 +324,10 @@ export class TreeCanvas3D {
     canvas: HTMLCanvasElement,
     cb: Callbacks,
     arrangement: Arrangement = 'date',
+    around: Around = 'date',
   ) {
     this.arrangement = arrangement;
+    this.around = around;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.cb = cb;
@@ -335,6 +383,18 @@ export class TreeCanvas3D {
   setArrangement(arrangement: Arrangement, animate = true) {
     if (arrangement === this.arrangement) return;
     this.arrangement = arrangement;
+    this.moveTo(animate);
+  }
+
+  // Moves each orchid round its rings to its place by `around`.
+  setAround(around: Around, animate = true) {
+    if (around === this.around) return;
+    this.around = around;
+    this.moveTo(animate);
+  }
+
+  // Lays out again, every orchid moving to its new place.
+  private moveTo(animate: boolean) {
     if (!this.g) return;
     cancelAnimationFrame(this.morphAnim);
     const from = {
@@ -423,6 +483,7 @@ export class TreeCanvas3D {
     this.dot = DOT;
     this.time = null;
     this.gens = null;
+    this.slice = this.slices();
     this.plates =
       this.arrangement === 'date'
         ? (this.byDate(bands) ?? this.inGrids(bands))
@@ -441,6 +502,40 @@ export class TreeCanvas3D {
     // Far enough for a gentle perspective.
     this.baseDist = r * 2.6;
     this.dist = this.baseDist;
+  }
+
+  // By a group, each orchid's place round: the groups in their order
+  // (none last), each a slice as big as its share of the tree, by date
+  // within it. Null when not by a group.
+  private slices(): Float64Array | null {
+    const by = this.around;
+    if (by === 'date' || by === 'lineage') return null;
+    const g = this.g!;
+    const { of, order } = groupsOf(g, by);
+    const rank = new Map(order.map((c, k) => [c, k]));
+    const r = (i: number) => rank.get(of[i]) ?? order.length;
+    const w = (i: number) => (Number.isNaN(g.when[i]) ? Infinity : g.when[i]);
+    const out = new Float64Array(g.n);
+    Array.from({ length: g.n }, (_, i) => i)
+      .sort((a, b) => r(a) - r(b) || w(a) - w(b) || a - b)
+      .forEach((i, k) => (out[i] = (k + 0.5) / g.n));
+    return out;
+  }
+
+  // Each orchid's place round its ring, 0 to 1, in its band (`band`, with
+  // `k` its place in it): by `around`, or by date from `from`, `years`
+  // years round.
+  private roundOf(
+    i: number,
+    k: number,
+    band: number[],
+    from: number,
+    years: number,
+  ) {
+    if (this.slice) return this.slice[i];
+    if (this.around === 'lineage' || Number.isNaN(this.g!.when[i]))
+      return k / Math.max(1, band.length);
+    return (this.g!.when[i] - from) / years;
   }
 
   // Each plate's rings with orchids on them, and how far out they reach.
@@ -541,9 +636,8 @@ export class TreeCanvas3D {
   // (species, natural hybrids) spiralled in the middle, then hexagonal
   // rings of cells for each year out to the newest. A year has as many
   // rings as its busiest plate needs, and the same on every plate, so a
-  // year lines up through the stack. Around a ring, orchids sit in date
-  // order, the ring going round once in its year. Null if nothing has a
-  // date.
+  // year lines up through the stack. Around a ring, orchids sit by
+  // `around`. Null if nothing has a date.
   private byDate(bands: number[][]): Plate[] | null {
     const { years, when } = this.g!;
     let first = Infinity;
@@ -571,7 +665,8 @@ export class TreeCanvas3D {
     // Each year's rings of cells: which ring out, and how many it holds.
     // A ring's outline runs half a cell inside it.
     const edgeOf = (k: number) => (k - 0.5) * SPACING;
-    let k = undatedMost ? ringsFor(undatedMost) + 1 : 1;
+    const coreK = ringsFor(undatedMost);
+    let k = undatedMost ? coreK + 1 : 1;
     const core = edgeOf(k);
     const starts = new Float64Array(span + 1);
     const rings: { k: number; cap: number }[][] = [];
@@ -604,12 +699,17 @@ export class TreeCanvas3D {
       Math.min(0.42, 1.5 / Math.max(1, bands.length - 1)) * edge * 2,
     );
     // Cells taken so far, over all plates: in the core, and on each ring.
+    // By a group, the core too goes round by slice; otherwise it spirals
+    // out in the band's order.
     let cored = 0;
-    const fill = rings.map((yr) => yr.map(() => 0));
-    const taken = rings.map((yr) => yr.map(({ cap }) => new Uint8Array(cap)));
+    const coreFill = this.slice ? ringFiller(coreRings(coreK)) : null;
+    const fills = rings.map((yr) => ringFiller(yr));
 
     return bands.map((band, generation) => {
       const b = this.bandAt(generation, bands.length, gap);
+      const place = new Map(band.map((i, k) => [i, k]));
+      const round = (i: number) =>
+        this.roundOf(i, place.get(i)!, band, years[i] ?? 0, 1);
       const byYear: number[][] = Array.from({ length: span }, () => []);
       const undated: number[] = [];
       for (const i of band) {
@@ -617,30 +717,14 @@ export class TreeCanvas3D {
         if (y === null) undated.push(i);
         else byYear[y - first].push(i);
       }
-      for (const i of undated) this.put(i, b, ...spiralCell(cored++));
+      if (coreFill) {
+        undated.sort((a, b) => round(a) - round(b));
+        for (const i of undated) this.put(i, b, ...coreFill(round(i)));
+      } else for (const i of undated) this.put(i, b, ...spiralCell(cored++));
+      // In order round, so a cell taken pushes the next on round.
       byYear.forEach((members, t) => {
-        // Earliest first, each to the ring with the most room left, so
-        // every ring spans the whole year; on it, the first free cell from
-        // how far through the year it was registered.
-        const yr = rings[t];
-        members.sort((a, b) => when[a] - when[b]);
-        for (const i of members) {
-          let pick = -1;
-          for (let j = 0; j < yr.length; j++)
-            if (
-              fill[t][j] < yr[j].cap &&
-              (pick < 0 ||
-                fill[t][j] / yr[j].cap < fill[t][pick] / yr[pick].cap)
-            )
-              pick = j;
-          const { k: ring, cap } = yr[pick];
-          fill[t][pick]++;
-          const free = taken[t][pick];
-          let slot = Math.round((when[i] - years[i]!) * cap) % cap;
-          while (free[slot]) slot = (slot + 1) % cap;
-          free[slot] = 1;
-          this.put(i, b, ...hexCell(ring, slot));
-        }
+        members.sort((a, b) => round(a) - round(b));
+        for (const i of members) this.put(i, b, ...fills[t](round(i)));
       });
       // The first plate, mostly undated species in the core, needs no
       // plate drawn under it; its name sits by the core.
@@ -660,8 +744,8 @@ export class TreeCanvas3D {
   // stratum before the first. Each stratum a disc whose rings are the
   // generations: species in the middle, each later generation a ring
   // further out, as wide as the generation is big, so seen from straight
-  // above no two orchids share a place. Around a ring, orchids sit in date
-  // order, the ring going round once in its stratum's years. Null if
+  // above no two orchids share a place. Around a ring, orchids sit by
+  // `around`, by date going round once in the stratum's years. Null if
   // nothing has a date.
   private byStrata(bands: number[][]): Plate[] | null {
     const { years, when } = this.g!;
@@ -718,43 +802,32 @@ export class TreeCanvas3D {
       { length: (end - start) / size },
       () => [],
     );
+    // By a group, the core goes round by slice too; otherwise it spirals
+    // out in the band's order.
     let cored = 0;
+    const coreFill =
+      this.slice && bands[0]?.length
+        ? ringFiller(coreRings(ringsFor(bands[0].length)))
+        : null;
     bands.forEach((band, generation) => {
-      const fill = rings[generation].map(() => 0);
-      const taken = rings[generation].map(({ cap }) => new Uint8Array(cap));
-      // Earliest first, so a slot taken pushes the later on round.
+      const fill = generation ? ringFiller(rings[generation]) : coreFill;
+      // How far round: by date, through its stratum's years.
+      const round = (i: number, k: number) => {
+        const y = years[i];
+        const from =
+          y === null ? 0 : start + Math.floor((y - start) / size) * size;
+        return this.roundOf(i, k, band, from, size);
+      };
+      // In order round, so a cell taken pushes the next on round.
       const order = band
-        .map((i, k) => ({ i, k }))
-        .sort((a, b) => (when[a.i] || 0) - (when[b.i] || 0) || a.k - b.k);
-      order.forEach(({ i, k }) => {
+        .map((i, k) => ({ i, k, f: round(i, k) }))
+        .sort((a, b) => a.f - b.f || a.k - b.k);
+      for (const { i, f } of order) {
         const y = years[i];
         if (y === null) undated.push(i);
         else strata[Math.floor((y - start) / size)].push(i);
-        const b = bOf(y);
-        if (generation === 0) {
-          this.put(i, b, ...spiralCell(cored++));
-          return;
-        }
-        // To the ring with the most room left; on it, the first free slot
-        // from how far through its stratum's years it was registered (or,
-        // with no date, its place in the band).
-        const gr = rings[generation];
-        let pick = 0;
-        for (let j = 1; j < gr.length; j++)
-          if (fill[j] / gr[j].cap < fill[pick] / gr[pick].cap) pick = j;
-        const { k: cell, cap } = gr[pick];
-        fill[pick]++;
-        const free = taken[pick];
-        const through =
-          y === null
-            ? k / Math.max(1, band.length)
-            : (when[i] - (start + Math.floor((y - start) / size) * size)) /
-              size;
-        let slot = Math.round(through * cap) % cap;
-        while (free[slot]) slot = (slot + 1) % cap;
-        free[slot] = 1;
-        this.put(i, b, ...hexCell(cell, slot));
-      });
+        this.put(i, bOf(y), ...(fill ? fill(f) : spiralCell(cored++)));
+      }
     });
 
     const plates: Plate[] = [];
