@@ -167,22 +167,16 @@
 // An orchid's name while the tree is too small to show it.
 .tooltip {
   position: absolute;
-  transform: translate(-50%, calc(-100% - 6px));
-  padding: 5px 9px;
-  border-radius: 4px;
-  background: t.fg(0.9);
-  color: t.bg(0.8);
-  font-size: 12px;
-  line-height: 1.45;
+  transform: translate(-50%, calc(-100% - 8px));
+  max-width: 420px;
+  padding: 10px 12px;
+  border: 1px solid t.fg(0.12);
+  border-radius: 8px;
+  background: t.bg();
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
   white-space: nowrap;
   pointer-events: none;
   z-index: 2;
-}
-
-.tooltipName {
-  color: t.bg();
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .findWrap {

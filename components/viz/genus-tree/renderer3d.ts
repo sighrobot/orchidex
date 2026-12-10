@@ -1835,5 +1835,5 @@ export class TreeCanvas3D {
 }
 
 const fmt = new Intl.NumberFormat('en-US');
-export const ordinal = (n: number) =>
+const ordinal = (n: number) =>
   `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;

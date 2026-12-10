@@ -56,7 +56,7 @@ import {
   defaultColorBy,
   type ColorBy,
 } from './colorBy';
-import { type Around, ordinal, TreeCanvas3D } from './renderer3d';
+import { type Around, TreeCanvas3D } from './renderer3d';
 import Find from './find';
 import style from './style.module.scss';
 
@@ -233,11 +233,6 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
     setParam(PARAMS.around, value === AROUND_DEFAULT ? null : value);
   };
   const bands = React.useMemo(() => orderBands(graph), [graph]);
-  const generationOf = React.useMemo(() => {
-    const gen = new Int32Array(graph.n);
-    bands.forEach((band, k) => band.forEach((i) => (gen[i] = k)));
-    return gen;
-  }, [graph, bands]);
   // A registrant's or originator's orchids lit, by name, so it lasts while
   // the tree loads; the selected orchid's lineage, when there is one, is
   // lit over it.
@@ -464,55 +459,48 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
   const kindLabel = (i: number) =>
     KIND_NAMES.find((l) => l.kind === KINDS[graph.kinds[i]])?.label ?? 'Hybrid';
 
-  // What hovering an orchid tells: its kind, year and generation; its
-  // seed parent and pollen parent; who registered and originated it.
-  const hoverCard = (i: number) => {
-    const parents: { seed: number | null; pollen: number | null } = {
+  // A hovered orchid as a grex, from what the tree has, for the same
+  // card a selected one gets.
+  const hoverGrex = (i: number): Grex => {
+    const parent: Record<'seed' | 'pollen', number | null> = {
       seed: null,
       pollen: null,
     };
     for (let k = graph.parentStart[i]; k < graph.parentStart[i + 1]; k++) {
       const e = graph.parentList[k];
-      parents[graph.edgeSeed[e] ? 'seed' : 'pollen'] = graph.edgeParent[e];
+      parent[graph.edgeSeed[e] ? 'seed' : 'pollen'] = graph.edgeParent[e];
     }
-    const hybrid = graph.kinds[i] > 1 || parents.seed !== null;
-    const gen = generationOf[i];
-    const name = (j: number) => (
-      <span data-italic={isItalic(j)}>{graph.names[j]}</span>
-    );
-    const reg = graph.registrantOf[i];
-    const orig = graph.originatorOf[i];
-    return (
-      <>
-        <div className={style.tooltipName} data-italic={isItalic(i)}>
-          {graph.names[i]}
-        </div>
-        <div>
-          {[
-            kindLabel(i),
-            graph.years[i] ?? (hybrid ? 'No date' : null),
-            gen ? `${ordinal(gen)} gen.` : null,
-          ]
-            .filter((x) => x !== null)
-            .join(' · ')}
-        </div>
-        {hybrid &&
-          (['seed', 'pollen'] as const).map((role) => (
-            <div key={role}>
-              {role === 'seed' ? 'Seed parent' : 'Pollen parent'}:{' '}
-              {parents[role] === null ? 'unknown' : name(parents[role]!)}
-            </div>
-          ))}
-        {reg >= 0 && reg === orig ? (
-          <div>Registered and originated by {graph.people[reg]}</div>
-        ) : (
-          <>
-            {reg >= 0 && <div>Registered by {graph.people[reg]}</div>}
-            {orig >= 0 && <div>Originated by {graph.people[orig]}</div>}
-          </>
-        )}
-      </>
-    );
+    const genusOf = (j: number) => graph.genera[graph.genusOf[j]] ?? genus;
+    const about = (role: 'seed' | 'pollen') => {
+      const j = parent[role];
+      return j === null
+        ? {}
+        : {
+            [`${role}_parent_id`]: graph.ids[j],
+            [`${role}_parent_genus`]: genusOf(j),
+            [`${role}_parent_epithet`]: graph.epithets[j],
+            [`${role}_parent_kind`]: KINDS[graph.kinds[j]],
+          };
+    };
+    const y = graph.years[i];
+    const day = Number.isNaN(graph.when[i])
+      ? null
+      : Math.floor((graph.when[i] - (y ?? 0)) * (y! % 4 === 0 ? 366 : 365));
+    const person = (p: number) => (p >= 0 ? graph.people[p] : '');
+    return {
+      id: graph.ids[i],
+      genus: genusOf(i),
+      epithet: graph.epithets[i],
+      kind: KINDS[graph.kinds[i]],
+      registrant_name: person(graph.registrantOf[i]),
+      originator_name: person(graph.originatorOf[i]),
+      date_of_registration:
+        y === null || day === null
+          ? ''
+          : new Date(Date.UTC(y, 0, day + 1)).toISOString().slice(0, 10),
+      ...about('seed'),
+      ...about('pollen'),
+    };
   };
 
   return (
@@ -782,7 +770,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
               className={style.tooltip}
               style={{ left: hovered.x, top: hovered.y }}
             >
-              {hoverCard(hovered.i)}
+              <GrexCompact grex={hoverGrex(hovered.i)} links={false} />
             </div>
           )}
 
