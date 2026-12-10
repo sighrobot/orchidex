@@ -27,8 +27,14 @@ export const SECTIONS: Section[] = [
         href: tool.href,
         match: tool.href.replace(/^(\/learn\/[^/]+).*/, '$1'),
       })),
-      // Not in EXPLORE_TOOLS yet: it has no preview image for the cards.
+      // Not in EXPLORE_TOOLS yet: they have no preview image for the cards.
       { label: 'Originator dominance', href: '/learn/originator-dominance' },
+      {
+        label: 'Genus tree',
+        href: '/learn/genus-tree/bulbophyllum',
+        match: '/learn/genus-tree',
+      },
+      { label: 'Breeder network', href: '/learn/breeder-network' },
     ],
   },
   {

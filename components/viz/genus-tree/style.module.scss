@@ -1,0 +1,358 @@
+@use 'theme' as t;
+
+.genusTree {
+  [data-italic='true'] {
+    font-style: italic;
+  }
+}
+
+.find {
+  width: 100%;
+  height: 36px;
+  // Room on the right for the clear button.
+  padding: 0 34px 0 12px;
+  border: 1px solid t.fg(0.2);
+  border-radius: 6px;
+  background: t.bg();
+  color: t.fg();
+  font-size: 14px;
+}
+
+.summary {
+  margin: 12px 0 6px;
+  font-size: 14px;
+  color: t.fg(0.7);
+}
+
+// The legend, and the selected orchid's details on the right.
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin: 12px 0 8px;
+}
+
+.colorBy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: t.fg(0.7);
+}
+
+// The selected orchid's or person's card, above the tree.
+.card {
+  position: relative;
+  max-width: 640px;
+  margin-bottom: 8px;
+  padding: 12px 36px 12px 14px;
+  border: 1px solid t.fg(0.12);
+  border-radius: 8px;
+}
+
+.cardClose {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: t.fg(0.6);
+  cursor: pointer;
+
+  &:hover {
+    background: t.fg(0.06);
+    color: t.fg();
+  }
+}
+
+.cardFallback {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 17px;
+
+  [data-italic='true'] {
+    font-style: italic;
+  }
+
+  a {
+    text-decoration: underline;
+  }
+}
+
+.tooltipMeta {
+  margin-top: 2px;
+  font-size: 13px;
+  color: t.fg(0.6);
+}
+
+.cardMeta {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: t.fg(0.6);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: t.fg(0.7);
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.line {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.canvasWrap {
+  position: relative;
+  border: 1px solid t.fg(0.12);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.canvas {
+  height: calc(100vh - 260px);
+  min-height: 420px;
+}
+
+.noTree {
+  max-width: 640px;
+  font-size: 15px;
+
+  p {
+    margin: 12px 0;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 20px;
+  }
+
+  a {
+    text-decoration: underline;
+  }
+}
+
+// The canvas takes the gestures itself: no page scroll or browser zoom.
+.canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.zoom {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  button {
+    background: t.bg(0.9);
+  }
+}
+
+// An orchid's name while the tree is too small to show it.
+.tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  max-width: 420px;
+  padding: 10px 12px;
+  border: 1px solid t.fg(0.12);
+  border-radius: 8px;
+  background: t.bg();
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.findWrap {
+  position: relative;
+  width: 100%;
+}
+
+.clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  padding: 4px;
+  border-radius: 4px;
+  transform: translateY(-50%);
+  color: t.fg(0.55);
+  cursor: pointer;
+
+  &:hover {
+    color: t.fg();
+    background: var(--hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+}
+
+.results {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  background: t.bg();
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 14px;
+
+  li {
+    display: flex;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+
+    &[aria-selected='true'] {
+      background: var(--hover);
+    }
+  }
+}
+
+// A genus's colour in the legend, in a tree of several genera.
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+// A note beside a name in the search, such as a count.
+.detail {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 12px;
+  color: t.fg(0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+// The person picker, in the toolbar's second part.
+.personFind {
+  width: 280px;
+
+  @media (max-width: 520px) {
+    width: 100%;
+  }
+}
+
+// A person's name in the legend: a button that highlights their orchids.
+.legendPerson {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: t.fg(0.3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:hover,
+  &[aria-pressed='true'] {
+    color: t.fg();
+    text-decoration-color: currentColor;
+  }
+}
+
+.personName {
+  font-size: 17px;
+
+  a {
+    text-decoration: underline;
+    text-decoration-color: t.fg(0.3);
+    text-underline-offset: 3px;
+  }
+}
+
+// Registrant / Originator / Either.
+.roles {
+  display: inline-flex;
+  margin-top: 8px;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  overflow: hidden;
+
+  button {
+    padding: 3px 10px;
+    font-size: 12px;
+    color: t.fg(0.7);
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid t.fg(0.15);
+    }
+
+    &[aria-pressed='true'] {
+      background: t.fg(0.08);
+      color: t.fg();
+    }
+  }
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: t.fg(0.7);
+  cursor: pointer;
+}
+
+// 3D or Timeline.
+.modes {
+  display: inline-flex;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  overflow: hidden;
+
+  button {
+    padding: 4px 12px;
+    font-size: 13px;
+    color: t.fg(0.7);
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid t.fg(0.15);
+    }
+
+    &[aria-pressed='true'] {
+      background: t.fg(0.08);
+      color: t.fg();
+    }
+  }
+}
+
+// What a view hides: [hidden] alone loses to the classes' display.
+.bar [hidden],
+.canvasWrap [hidden] {
+  display: none;
+}

@@ -1,0 +1,175 @@
+@use 'theme' as t;
+
+// The selected breeder's partners: whose plants they used, who used theirs.
+.partnerLists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px;
+  margin-top: 10px;
+}
+
+.partners {
+  font-size: 13px;
+
+  h3 {
+    margin-bottom: 4px;
+    font-weight: 500;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 1px 0;
+
+    span {
+      color: t.fg(0.55);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  button {
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: t.fg(0.3);
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+
+  p {
+    color: t.fg(0.55);
+  }
+}
+
+.more {
+  color: t.fg(0.55);
+}
+
+// A hovered breeder.
+.hover {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+
+  span {
+    color: t.fg(0.7);
+  }
+}
+
+// A note over a view's canvas.
+.note {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  max-width: 60%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: t.bg(0.9);
+  font-size: 13px;
+  color: t.fg(0.7);
+}
+
+// The flow view: one breeder, whose plants came in and who used theirs.
+.flow {
+  position: relative;
+  min-height: 420px;
+  padding: 8px 0 12px;
+  overflow-x: auto;
+
+  svg {
+    display: block;
+    font-size: 12px;
+    fill: t.fg();
+  }
+}
+
+.flowHead {
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.flowMuted {
+  fill: t.fg(0.55);
+  font-size: 11px;
+}
+
+.flowPartner {
+  cursor: pointer;
+
+  &:hover text:first-of-type,
+  &:focus-visible text:first-of-type {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+.flowCore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.2;
+
+  a {
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: t.fg(0.3);
+    text-underline-offset: 3px;
+  }
+
+  span {
+    font-size: 11px;
+    color: t.fg(0.55);
+  }
+}
+
+.flowHint {
+  margin: 0 12px 4px;
+  font-size: 13px;
+  color: t.fg(0.6);
+}
+
+// Stack · Map · Timeline · Flow.
+.views {
+  display: inline-flex;
+  border: 1px solid t.fg(0.15);
+  border-radius: 6px;
+  overflow: hidden;
+
+  button {
+    padding: 4px 12px;
+    font-size: 13px;
+    color: t.fg(0.7);
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid t.fg(0.15);
+    }
+
+    &[aria-pressed='true'] {
+      background: t.fg(0.08);
+      color: t.fg();
+    }
+  }
+}
+
+.hidden {
+  display: none;
+}
