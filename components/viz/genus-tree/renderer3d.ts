@@ -261,6 +261,8 @@ export class TreeCanvas3D {
   // Between arrangements: the bands laid out, and while orchids move from
   // one to the other, how far along they are and the plates being left.
   private bands: number[][] = [];
+  // Each band's name, when it isn't a generation (see setGraph).
+  private bandLabels: string[] | null = null;
   private morph: { t: number; plates: Plate[] } | null = null;
   private morphAnim = 0;
   // The eye's place along the stack, in world units: dragging along the
@@ -325,11 +327,19 @@ export class TreeCanvas3D {
 
   // --- data ----------------------------------------------------------------
 
-  setGraph(g: Graph, bands: number[][], orientation: Orientation) {
+  // `labels` names the bands when they aren't generations: the plates by
+  // band, and the rings of strata.
+  setGraph(
+    g: Graph,
+    bands: number[][],
+    orientation: Orientation,
+    labels: string[] | null = null,
+  ) {
     cancelAnimationFrame(this.morphAnim);
     this.morph = null;
     this.g = g;
     this.bands = bands;
+    this.bandLabels = labels;
     this.orientation = orientation;
     this.layOut(bands);
     const view = this.sideView();
@@ -741,13 +751,15 @@ export class TreeCanvas3D {
       });
       // The first plate, mostly undated species in the core, needs no
       // plate drawn under it; its name sits by the core.
-      return generation === 0
+      const label = this.bandLabels?.[generation];
+      return generation === 0 && 2 * undated.length >= band.length
         ? {
             ...this.disc(generation, band, b, core),
             bare: true,
             rim: this.circle(b, edge),
+            label,
           }
-        : this.disc(generation, band, b, edge);
+        : { ...this.disc(generation, band, b, edge), label };
     });
   }
 
@@ -1488,7 +1500,11 @@ export class TreeCanvas3D {
     for (let k = 1; k < n; k++) {
       if (!on[k]) continue;
       const mid = (at(k) + at(k + 1)) / 2;
-      labels.push({ text: ordinal(k), r: mid, room: at(k + 1) - at(k) });
+      labels.push({
+        text: this.bandLabels?.[k] ?? ordinal(k),
+        r: mid,
+        room: at(k + 1) - at(k),
+      });
     }
     this.ringLabels(p, px, labels);
   }

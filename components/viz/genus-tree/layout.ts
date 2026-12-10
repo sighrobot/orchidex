@@ -48,15 +48,21 @@ export function generationsOf(g: Graph): Int32Array {
 // The order of each band, nearest neighbours together. Independent of the
 // orientation, so it's worked out once per graph.
 export function orderBands(g: Graph): number[][] {
-  const gen = generationsOf(g);
+  return orderWithin(g, generationsOf(g));
+}
+
+// Bands by `bandOf` (0 up), each in an order that sets every node near its
+// parents and children, by name where that doesn't decide. Any banding
+// works, a graph with cycles too: links may skip bands or stay within one.
+export function orderWithin(g: Graph, bandOf: ArrayLike<number>): number[][] {
   let count = 0;
-  for (let i = 0; i < g.n; i++) count = Math.max(count, gen[i] + 1);
+  for (let i = 0; i < g.n; i++) count = Math.max(count, bandOf[i] + 1);
   const bands: number[][] = Array.from({ length: count }, () => []);
   const lower = g.epithets.map((e) => e.toLowerCase());
   const alpha = Array.from({ length: g.n }, (_, i) => i).sort((a, b) =>
     lower[a] < lower[b] ? -1 : lower[a] > lower[b] ? 1 : 0,
   );
-  for (const i of alpha) bands[gen[i]].push(i);
+  for (const i of alpha) bands[bandOf[i]].push(i);
 
   // Each node's place within its band, 0 to 1, so bands of different sizes
   // can be compared.

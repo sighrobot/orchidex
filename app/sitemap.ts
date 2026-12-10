@@ -26,6 +26,7 @@ const PAGES = [
   'learn/genus-dominance',
   'learn/registrant-dominance',
   'learn/originator-dominance',
+  'learn/breeder-network',
 ];
 
 export async function generateSitemaps() {

@@ -34,6 +34,7 @@ export const SECTIONS: Section[] = [
         href: '/learn/genus-tree/bulbophyllum',
         match: '/learn/genus-tree',
       },
+      { label: 'Breeder network', href: '/learn/breeder-network' },
     ],
   },
   {
