@@ -27,11 +27,11 @@ type Callbacks = {
   onHover: (i: number | null, x: number, y: number) => void;
 };
 
-// Spacing of dots on a plate, and their size in strata, in world units.
-// Other arrangements scale dots to the tree's strata, so a tree's dots
-// are the same size on screen however it's arranged.
+// Orchids sit on a honeycomb: SPACING between neighbouring cells' centres,
+// in world units. A cell is a hexagon, pointed at 30° and every 60° on,
+// and DOT across its points, a little short of touching its neighbours.
 const SPACING = 10;
-const DOT = 7.5;
+const DOT = ((2 * SPACING) / Math.sqrt(3)) * 0.9;
 const PADDING = 24;
 const CLICK_SLOP = 4;
 const IDLE_MS = 150;
@@ -69,7 +69,8 @@ const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 // How orchids are placed: by generation, each a plate, in rings by the
 // year they were registered, like the rings of a tree; or in strata of a
 // few years each, down the stack, each stratum a disc with a ring for each
-// generation. With no dates at all, by generation in square grids.
+// generation. With no dates at all, by generation, each spiralled out.
+// Every arrangement sits on a honeycomb, each orchid a hexagonal cell.
 export type Arrangement = 'date' | 'strata';
 
 // Strata are this many years thick: the fewest that makes no more than
@@ -84,8 +85,6 @@ const LIT_EDGE_ALPHA = 0.6;
 // A plate's fill: enough to see it as a surface, not to hide much.
 const PLATE_ALPHA = 0.3;
 
-// Points around a disc's edge and a year ring.
-const ROUND = 72;
 // A darker ring every this many years; a faint one every year between.
 const MAJOR = 5;
 // Rings fade in as you come closer: a year's ring from when it has the
@@ -104,11 +103,53 @@ const LABEL_ALPHA = 0.6;
 // unlabelled: their rings bunch up.
 const LABEL_OPEN = 0.2;
 const MAJOR_ALPHA = 0.17;
-// An empty year still widens the rings this much, so time keeps going.
-const EMPTY_YEAR = SPACING * 0.3;
-// Sunflower packing: a dot every SPACING or so.
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));
-const PACK = SPACING / Math.sqrt(Math.PI);
+// An empty year still widens the rings by this much of a ring, so time
+// keeps going: every few empty years, a ring left empty.
+const EMPTY_YEAR = 0.3;
+// A cell seen flatter than this (its area over face on) leans towards a
+// hexagon facing the screen, so it never thins to a line.
+const HEX_OPEN = 0.35;
+
+// The honeycomb. Ring k round the middle cell holds 6k cells on a hexagon
+// with corners k cells out at 0°, 60° and so on: cell j of it, counting
+// anticlockwise from 0°.
+const SIXTHS = Array.from({ length: 6 }, (_, c) => [
+  Math.cos((c * Math.PI) / 3),
+  Math.sin((c * Math.PI) / 3),
+]);
+function hexCell(k: number, j: number): [number, number] {
+  if (k <= 0) return [0, 0];
+  const side = Math.floor(j / k) % 6;
+  const t = (j % k) / k;
+  const a = SIXTHS[side];
+  const b = SIXTHS[(side + 1) % 6];
+  return [
+    k * SPACING * (a[0] + (b[0] - a[0]) * t),
+    k * SPACING * (a[1] + (b[1] - a[1]) * t),
+  ];
+}
+// Cells in the middle one and the rings round it out to ring k.
+const cellsTo = (k: number) => 1 + 3 * k * (k + 1);
+// The fewest rings round the middle that hold `count` cells.
+function ringsFor(count: number) {
+  let k = 0;
+  while (cellsTo(k) < count) k++;
+  return k;
+}
+// The c-th cell spiralling out from the middle.
+function spiralCell(c: number): [number, number] {
+  if (c <= 0) return [0, 0];
+  const k = ringsFor(c + 1);
+  return hexCell(k, c - cellsTo(k - 1));
+}
+// How far out (u, v) is, measured as the corner distance of the honeycomb
+// hexagon through it: ring k's cells are k cells out.
+function hexNorm(u: number, v: number) {
+  const c = Math.sqrt(3) / 2;
+  return (
+    Math.max(Math.abs(u * c + v / 2), Math.abs(v), Math.abs(u * c - v / 2)) / c
+  );
+}
 
 type TimeRings = {
   first: number;
@@ -190,6 +231,9 @@ export class TreeCanvas3D {
   private radius = 1;
   // Dot size, in world units.
   private dot = DOT;
+  // A cell's corners on screen, per pixel of its size; see hexCorners.
+  private hexX = new Float32Array(6);
+  private hexY = new Float32Array(6);
 
   // Camera: turned by yaw and pitch about the tree's centre, seen from
   // `dist` away, magnified by `zoom`, moved on screen by (panX, panY).
@@ -375,13 +419,8 @@ export class TreeCanvas3D {
       return r;
     };
 
-    // Dots as big next to the whole as in strata: lay strata out first
-    // to measure it.
+    // Every arrangement on the same honeycomb, so cells are one size.
     this.dot = DOT;
-    let strata = 0;
-    if (this.arrangement !== 'strata' && this.byStrata(bands))
-      strata = extent();
-
     this.time = null;
     this.gens = null;
     this.plates =
@@ -390,17 +429,7 @@ export class TreeCanvas3D {
         : (this.byStrata(bands) ?? this.inGrids(bands));
 
     this.markRings(bands);
-    let r = extent();
-    if (strata && this.time) {
-      // By date, the undated core packed as far apart as its bigger dots
-      // need, which widens the disc, so twice to come close.
-      for (let k = 0; k < 2; k++) {
-        this.plates = this.byDate(bands, r / strata)!;
-        this.markRings(bands);
-        r = extent();
-      }
-      this.dot = (DOT * r) / strata;
-    }
+    const r = extent();
     this.radius = r;
     this.sizePlates();
     // Plates, and orchids between them, as far as either goes.
@@ -431,7 +460,9 @@ export class TreeCanvas3D {
         : k + 1 >= size
           ? this.gens!.outer
           : this.gens!.starts[k + 1];
-    const across = this.orientation === 'vertical' ? this.wx : this.wy;
+    const vertical = this.orientation === 'vertical';
+    const us = vertical ? this.wx : this.wz;
+    const vs = vertical ? this.wz : this.wy;
     for (const p of this.plates) {
       const rings = new Uint8Array(size);
       let radius = t ? t.core : 0;
@@ -445,7 +476,7 @@ export class TreeCanvas3D {
           rings[k] = 1;
           radius = Math.max(radius, end(k));
         }
-        radius = Math.max(radius, Math.hypot(across[i], this.wz[i]));
+        radius = Math.max(radius, hexNorm(us[i], vs[i]));
       }
       p.rings = rings;
       p.radius = radius;
@@ -453,15 +484,16 @@ export class TreeCanvas3D {
   }
 
   // Each plate's outline: out to its outermost ring with orchids, with
-  // room for a dot; its name by the biggest's, so the names line up.
+  // room for the cells' points; its name by the biggest's, so the names
+  // line up.
   private sizePlates() {
-    const margin = Math.max(SPACING, this.dot);
+    const margin = SPACING / 2;
     const sized = this.plates.filter((p) => p.radius !== undefined);
     if (!sized.length) return;
     const biggest = Math.max(...sized.map((p) => p.radius!)) + margin;
     for (const p of sized) {
-      if (!p.bare) p.corners = this.circle(p.b, p.radius! + margin);
-      p.rim = this.circle(p.b, biggest);
+      if (!p.bare) p.corners = this.hexagon(p.b, p.radius! + margin);
+      p.rim = this.hexagon(p.b, biggest);
     }
   }
 
@@ -481,28 +513,6 @@ export class TreeCanvas3D {
       : generation * gap - mid;
   }
 
-  private plate(
-    generation: number,
-    members: number[],
-    b: number,
-    hu: number,
-    hv: number,
-  ): Plate {
-    return {
-      generation,
-      b,
-      count: members.length,
-      members,
-      corners: [
-        this.place(b, -hu, -hv),
-        this.place(b, hu, -hv),
-        this.place(b, hu, hv),
-        this.place(b, -hu, hv),
-      ],
-      centre: this.place(b, 0, 0),
-    };
-  }
-
   private put(i: number, b: number, u: number, v: number) {
     const [x, y, z] = this.place(b, u, v);
     this.wx[i] = x;
@@ -510,40 +520,31 @@ export class TreeCanvas3D {
     this.wz[i] = z;
   }
 
-  // Each band a square-ish grid in its own order, `SPACING` between dots,
-  // plates a fixed gap apart: for a tree with no dates.
+  // Each band spiralling out from the middle of the honeycomb in its own
+  // order, plates a fixed gap apart: for a tree with no dates.
   private inGrids(bands: number[][]): Plate[] {
     const widest = Math.max(1, ...bands.map((b) => b.length));
-    const gap = Math.max(60, Math.ceil(Math.sqrt(widest)) * SPACING * 0.45);
+    const gap = Math.max(60, (ringsFor(widest) + 1) * SPACING * 0.9);
     return bands.map((band, generation) => {
-      const cols = Math.max(1, Math.ceil(Math.sqrt(band.length)));
-      const rows = Math.max(1, Math.ceil(band.length / cols));
       const b = this.bandAt(generation, bands.length, gap);
-      band.forEach((i, k) =>
-        this.put(
-          i,
-          b,
-          ((k % cols) - (cols - 1) / 2) * SPACING,
-          (Math.floor(k / cols) - (rows - 1) / 2) * SPACING,
-        ),
-      );
-      return this.plate(
+      band.forEach((i, c) => this.put(i, b, ...spiralCell(c)));
+      return this.disc(
         generation,
         band,
         b,
-        (cols * SPACING) / 2,
-        (rows * SPACING) / 2,
+        (ringsFor(band.length) + 1) * SPACING,
       );
     });
   }
 
-  // Each plate a disc cut like a tree trunk: orchids with no date
-  // (species, natural hybrids) packed in the middle, then a ring per year
-  // out to the newest. A year's ring is as wide as its busiest plate needs,
-  // and the same on every plate, so a year lines up through the stack.
-  // Around a ring, orchids sit in date order, the ring going round once
-  // in its year. Null if nothing has a date.
-  private byDate(bands: number[][], coreScale = 1): Plate[] | null {
+  // Each plate a honeycomb cut like a tree trunk: orchids with no date
+  // (species, natural hybrids) spiralled in the middle, then hexagonal
+  // rings of cells for each year out to the newest. A year has as many
+  // rings as its busiest plate needs, and the same on every plate, so a
+  // year lines up through the stack. Around a ring, orchids sit in date
+  // order, the ring going round once in its year. Null if nothing has a
+  // date.
+  private byDate(bands: number[][]): Plate[] | null {
     const { years, when } = this.g!;
     let first = Infinity;
     let last = -Infinity;
@@ -557,7 +558,7 @@ export class TreeCanvas3D {
 
     // Orchids in each year, and with no date, over every plate: a year's
     // rings hold all of them, so seen from straight above, with the plates
-    // on top of each other, no two orchids share a place.
+    // on top of each other, no two orchids share a cell.
     const most = new Int32Array(span);
     let undatedMost = 0;
     for (const band of bands)
@@ -567,39 +568,42 @@ export class TreeCanvas3D {
         else most[y - first]++;
       }
 
-    // Each year's rings of dots: their radii and how many dots each holds.
-    const pack = PACK * coreScale;
-    const core = undatedMost
-      ? pack * Math.sqrt(undatedMost) + SPACING
-      : SPACING;
+    // Each year's rings of cells: which ring out, and how many it holds.
+    // A ring's outline runs half a cell inside it.
+    const edgeOf = (k: number) => (k - 0.5) * SPACING;
+    let k = undatedMost ? ringsFor(undatedMost) + 1 : 1;
+    const core = edgeOf(k);
     const starts = new Float64Array(span + 1);
-    const rings: { r: number; cap: number }[][] = [];
-    let r = core;
+    const rings: { k: number; cap: number }[][] = [];
+    let empty = 0;
     for (let t = 0; t < span; t++) {
-      starts[t] = r;
-      const yr: { r: number; cap: number }[] = [];
-      for (let placed = 0; placed < most[t]; ) {
-        const at = r + SPACING / 2 + yr.length * SPACING;
-        const cap = Math.max(1, Math.floor((2 * Math.PI * at) / SPACING));
-        yr.push({ r: at, cap });
-        placed += cap;
+      if (!most[t]) {
+        empty += EMPTY_YEAR;
+        if (empty >= 1) {
+          empty--;
+          k++;
+        }
+      }
+      starts[t] = edgeOf(k);
+      const yr: { k: number; cap: number }[] = [];
+      for (let placed = 0; placed < most[t]; k++) {
+        yr.push({ k, cap: 6 * k });
+        placed += 6 * k;
       }
       rings.push(yr);
-      r += yr.length ? yr.length * SPACING : EMPTY_YEAR;
     }
-    starts[span] = r;
-    this.time = { first, last, core, starts, outer: r };
+    const outer = edgeOf(k);
+    starts[span] = outer;
+    this.time = { first, last, core, starts, outer };
 
-    const edge = r + SPACING;
+    const edge = outer + SPACING / 2;
     // Plates far enough apart to see between them, the stack no taller
     // than about one and a half discs across.
     const gap = Math.max(
       60,
       Math.min(0.42, 1.5 / Math.max(1, bands.length - 1)) * edge * 2,
     );
-    const at = (b: number, i: number, radius: number, angle: number) =>
-      this.put(i, b, radius * Math.cos(angle), radius * Math.sin(angle));
-    // Places taken so far, over all plates: in the core, and on each ring.
+    // Cells taken so far, over all plates: in the core, and on each ring.
     let cored = 0;
     const fill = rings.map((yr) => yr.map(() => 0));
     const taken = rings.map((yr) => yr.map(({ cap }) => new Uint8Array(cap)));
@@ -613,13 +617,10 @@ export class TreeCanvas3D {
         if (y === null) undated.push(i);
         else byYear[y - first].push(i);
       }
-      for (const i of undated) {
-        const k = cored++;
-        at(b, i, pack * Math.sqrt(k + 0.5), k * GOLDEN);
-      }
+      for (const i of undated) this.put(i, b, ...spiralCell(cored++));
       byYear.forEach((members, t) => {
         // Earliest first, each to the ring with the most room left, so
-        // every ring spans the whole year; on it, the first free slot from
+        // every ring spans the whole year; on it, the first free cell from
         // how far through the year it was registered.
         const yr = rings[t];
         members.sort((a, b) => when[a] - when[b]);
@@ -632,13 +633,13 @@ export class TreeCanvas3D {
                 fill[t][j] / yr[j].cap < fill[t][pick] / yr[pick].cap)
             )
               pick = j;
-          const { r: radius, cap } = yr[pick];
+          const { k: ring, cap } = yr[pick];
           fill[t][pick]++;
           const free = taken[t][pick];
           let slot = Math.round((when[i] - years[i]!) * cap) % cap;
           while (free[slot]) slot = (slot + 1) % cap;
           free[slot] = 1;
-          at(b, i, radius, (slot / cap) * 2 * Math.PI);
+          this.put(i, b, ...hexCell(ring, slot));
         }
       });
       // The first plate, mostly undated species in the core, needs no
@@ -647,7 +648,7 @@ export class TreeCanvas3D {
         ? {
             ...this.disc(generation, band, b, core),
             bare: true,
-            rim: this.circle(b, edge),
+            rim: this.hexagon(b, edge),
           }
         : this.disc(generation, band, b, edge);
     });
@@ -679,29 +680,27 @@ export class TreeCanvas3D {
     const start = Math.floor(first / size) * size;
     const end = (Math.floor(last / size) + 1) * size;
 
-    // Each generation's rings of dots: radii and how many each holds.
-    const core = bands[0]?.length
-      ? PACK * Math.sqrt(bands[0].length) + SPACING
-      : SPACING;
+    // Each generation's rings of cells: which ring out, and how many each
+    // holds. A ring's outline runs half a cell inside it.
+    const edgeOf = (k: number) => (k - 0.5) * SPACING;
+    let ring = bands[0]?.length ? ringsFor(bands[0].length) + 1 : 1;
+    const core = edgeOf(ring);
     const starts = new Float64Array(bands.length + 1);
-    const rings: { r: number; cap: number }[][] = [[]];
-    let r = core;
+    const rings: { k: number; cap: number }[][] = [[]];
     starts[0] = 0;
     for (let k = 1; k < bands.length; k++) {
-      starts[k] = r;
-      const gr: { r: number; cap: number }[] = [];
-      for (let placed = 0; placed < bands[k].length; ) {
-        const at = r + SPACING / 2 + gr.length * SPACING;
-        const cap = Math.max(1, Math.floor((2 * Math.PI * at) / SPACING));
-        gr.push({ r: at, cap });
-        placed += cap;
+      starts[k] = edgeOf(ring);
+      const gr: { k: number; cap: number }[] = [];
+      for (let placed = 0; placed < bands[k].length; ring++) {
+        gr.push({ k: ring, cap: 6 * ring });
+        placed += 6 * ring;
       }
       rings.push(gr);
-      r += gr.length ? gr.length * SPACING : EMPTY_YEAR;
     }
-    starts[bands.length] = r;
-    this.gens = { core, starts, outer: r };
-    const edge = r + SPACING;
+    const outer = edgeOf(ring);
+    starts[bands.length] = outer;
+    this.gens = { core, starts, outer };
+    const edge = outer + SPACING / 2;
 
     // Along the stack: a stratum's worth of room for the undated, then a
     // step a year, the stack about one and a half discs tall.
@@ -733,10 +732,7 @@ export class TreeCanvas3D {
         else strata[Math.floor((y - start) / size)].push(i);
         const b = bOf(y);
         if (generation === 0) {
-          const c = cored++;
-          const a = c * GOLDEN;
-          const radius = PACK * Math.sqrt(c + 0.5);
-          this.put(i, b, radius * Math.cos(a), radius * Math.sin(a));
+          this.put(i, b, ...spiralCell(cored++));
           return;
         }
         // To the ring with the most room left; on it, the first free slot
@@ -746,7 +742,7 @@ export class TreeCanvas3D {
         let pick = 0;
         for (let j = 1; j < gr.length; j++)
           if (fill[j] / gr[j].cap < fill[pick] / gr[pick].cap) pick = j;
-        const { r: radius, cap } = gr[pick];
+        const { k: cell, cap } = gr[pick];
         fill[pick]++;
         const free = taken[pick];
         const through =
@@ -757,8 +753,7 @@ export class TreeCanvas3D {
         let slot = Math.round(through * cap) % cap;
         while (free[slot]) slot = (slot + 1) % cap;
         free[slot] = 1;
-        const a = (slot / cap) * 2 * Math.PI;
-        this.put(i, b, radius * Math.cos(a), radius * Math.sin(a));
+        this.put(i, b, ...hexCell(cell, slot));
       });
     });
 
@@ -790,16 +785,14 @@ export class TreeCanvas3D {
       b,
       count: members.length,
       members,
-      corners: this.circle(b, r),
+      corners: this.hexagon(b, r),
       centre: this.place(b, 0, 0),
     };
   }
 
-  private circle(b: number, r: number, points = ROUND) {
-    return Array.from({ length: points }, (_, k) => {
-      const a = (k / points) * 2 * Math.PI;
-      return this.place(b, r * Math.cos(a), r * Math.sin(a));
-    });
+  // The honeycomb's hexagon `r` out: corners at 0°, 60° and so on.
+  private hexagon(b: number, r: number) {
+    return SIXTHS.map(([c, s]) => this.place(b, r * c, r * s));
   }
 
   // Each orchid's colour, by its place in `palette`. Until it's given for
@@ -1020,6 +1013,7 @@ export class TreeCanvas3D {
     const { wx, wy, wz, sx, sy, sd, ss, dist } = this;
     const rx = this.orientation === 'vertical' ? 0 : this.ride;
     const ry = this.orientation === 'vertical' ? this.ride : 0;
+    this.hexCorners(cyw, syw, cp, sp);
     for (let i = 0; i < g.n; i++) {
       const x = wx[i] - rx;
       const y = wy[i] - ry;
@@ -1033,6 +1027,53 @@ export class TreeCanvas3D {
       sx[i] = cx + x1 * s;
       sy[i] = cy - y2 * s;
     }
+  }
+
+  // A cell's corners on screen, per pixel of its size: its plate's two
+  // axes turned as the view is, so cells lie flat on their plate and
+  // interlock; leaning towards a hexagon facing the screen as the plate
+  // turns edge on.
+  private hexCorners(cyw: number, syw: number, cp: number, sp: number) {
+    const screen = (dx: number, dy: number, dz: number) => {
+      const z1 = -dx * syw + dz * cyw;
+      return [dx * cyw + dz * syw, -(dy * cp + z1 * sp)];
+    };
+    const [eu, ev] =
+      this.orientation === 'vertical'
+        ? [screen(1, 0, 0), screen(0, 0, 1)]
+        : [screen(0, 0, 1), screen(0, 1, 0)];
+    const cross = eu[0] * ev[1] - eu[1] * ev[0];
+    const flat = Math.min(1, Math.abs(cross) / HEX_OPEN);
+    // Facing the screen: the same way round, the first axis where the
+    // plate's points.
+    const len = Math.hypot(eu[0], eu[1]);
+    const fu = len > 1e-3 ? [eu[0] / len, eu[1] / len] : [1, 0];
+    const turn = cross < 0 ? -1 : 1;
+    const fv = [-fu[1] * turn, fu[0] * turn];
+    const hx = this.hexX;
+    const hy = this.hexY;
+    for (let k = 0; k < 6; k++) {
+      const a = Math.PI / 6 + (k * Math.PI) / 3;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      hx[k] =
+        flat * (c * eu[0] + s * ev[0]) + (1 - flat) * (c * fu[0] + s * fv[0]);
+      hy[k] =
+        flat * (c * eu[1] + s * ev[1]) + (1 - flat) * (c * fu[1] + s * fv[1]);
+    }
+  }
+
+  private hexPath(
+    path: Path2D | CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+  ) {
+    const hx = this.hexX;
+    const hy = this.hexY;
+    path.moveTo(x + r * hx[0], y + r * hy[0]);
+    for (let k = 1; k < 6; k++) path.lineTo(x + r * hx[k], y + r * hy[k]);
+    path.closePath();
   }
 
   private projectPoint([x0, y0, z]: [number, number, number]) {
@@ -1396,8 +1437,7 @@ export class TreeCanvas3D {
         Math.floor(((room - GEN_FADE[0]) / (GEN_FADE[1] - GEN_FADE[0])) * 4),
       );
       if (s <= 0) continue;
-      const points = Math.max(24, Math.min(ROUND, Math.round((r * px) / 4)));
-      const q = this.circle(p.b, r, points).map((v) => this.projectPoint(v));
+      const q = this.hexagon(p.b, r).map((v) => this.projectPoint(v));
       if (q.some((v) => v.d <= 0)) continue;
       const path = paths[s - 1];
       q.forEach((v, j) => (j ? path.lineTo(v.x, v.y) : path.moveTo(v.x, v.y)));
@@ -1434,8 +1474,17 @@ export class TreeCanvas3D {
     ctx.strokeStyle = this.theme.bg;
     ctx.fillStyle = this.theme.fg;
     const taken: number[] = [];
-    const point = (r: number, a: number) =>
-      this.projectPoint(this.place(p.b, r * Math.cos(a), r * Math.sin(a)));
+    // On the hexagon `r` out, at angle `a`.
+    const point = (r: number, a: number) => {
+      const d =
+        (r * Math.cos(Math.PI / 6)) /
+        Math.cos(
+          (((a % (Math.PI / 3)) + Math.PI / 3) % (Math.PI / 3)) - Math.PI / 6,
+        );
+      return this.projectPoint(
+        this.place(p.b, d * Math.cos(a), d * Math.sin(a)),
+      );
+    };
     const outer = Math.max(0, ...labels.map((l) => l.r));
     const c = this.projectPoint(p.centre);
     if (!outer || c.d <= 0) return;
@@ -1514,8 +1563,7 @@ export class TreeCanvas3D {
     const steps = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
     const majors = steps.map(() => new Path2D());
     const ring = (path: Path2D, r: number) => {
-      const points = Math.max(24, Math.min(ROUND, Math.round((r * px) / 4)));
-      const q = this.circle(p.b, r, points).map((v) => this.projectPoint(v));
+      const q = this.hexagon(p.b, r).map((v) => this.projectPoint(v));
       if (q.some((v) => v.d <= 0)) return;
       q.forEach((v, k) => (k ? path.lineTo(v.x, v.y) : path.moveTo(v.x, v.y)));
       path.closePath();
@@ -1590,11 +1638,10 @@ export class TreeCanvas3D {
         if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r)
           continue;
         any = true;
-        // Round once still; while moving, small dots go square, which
+        // Hexagons once still; while moving, small cells go square, which
         // is many times quicker to fill by the ten thousand.
         if (r >= (this.interacting ? MOVING_ROUND_PX : 1.5)) {
-          path.moveTo(sx[i] + r, sy[i]);
-          path.arc(sx[i], sy[i], r, 0, 2 * Math.PI);
+          this.hexPath(path, sx[i], sy[i], r);
         } else {
           const q = Math.max(0.75, r);
           path.rect(sx[i] - q, sy[i] - q, 2 * q, 2 * q);
@@ -1619,9 +1666,7 @@ export class TreeCanvas3D {
       if (r < 2.5) continue;
       if (sx[i] < -r || sx[i] > w + r || sy[i] < -r || sy[i] > h + r) continue;
       any = true;
-      const hole = Math.min(r * 0.55, r - 1.5);
-      holes.moveTo(sx[i] + hole, sy[i]);
-      holes.arc(sx[i], sy[i], hole, 0, 2 * Math.PI);
+      this.hexPath(holes, sx[i], sy[i], Math.min(r * 0.55, r - 1.5));
     }
     if (any) {
       ctx.fillStyle = this.theme.bg;
@@ -1640,12 +1685,11 @@ export class TreeCanvas3D {
     ctx.lineWidth = width;
     ctx.strokeStyle = this.theme.fg;
     ctx.beginPath();
-    ctx.arc(
+    this.hexPath(
+      ctx,
       this.sx[i],
       this.sy[i],
       Math.max(3, this.dotR(i)) + width / 2,
-      0,
-      2 * Math.PI,
     );
     ctx.stroke();
   }
