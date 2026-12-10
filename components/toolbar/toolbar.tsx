@@ -8,6 +8,9 @@ import style from './style.module.scss';
 // The narrowest the search gets before the secondary controls move to their
 // own line. Matches .search's flex-basis in the stylesheet.
 const SEARCH_MIN_WIDTH = 160;
+// Phones always stack: there the leading part shrinks to fit, so its width
+// can't say whether the rest fits. Matches the stylesheet's breakpoint.
+const PHONE = '(max-width: 520px)';
 
 // A chart's controls, on one line when they fit:
 //
@@ -58,7 +61,7 @@ export const Toolbar = ({
         (w, el) => w + widthOf(el),
         gapOf(bar) * Math.max(items.length - 1, 0),
       );
-      setStacked(need > bar.clientWidth);
+      setStacked(window.matchMedia(PHONE).matches || need > bar.clientWidth);
     };
 
     measure();

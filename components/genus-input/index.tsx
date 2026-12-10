@@ -55,13 +55,16 @@ function search(genera: Genus[], q: string, current: string) {
 }
 
 // A button showing the current genus that opens a search of every genus;
-// picking one goes to `${basePath}/${genus}`.
+// picking one goes to `${basePath}/${genus}`, with `keepParams` the URL's
+// query too, for the page to keep what still applies.
 export default function GenusInput({
   basePath,
   value,
+  keepParams = false,
 }: {
   basePath: string;
   value: string;
+  keepParams?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -83,7 +86,9 @@ export default function GenusInput({
   );
   const at = Math.min(active, results.length - 1);
 
-  const hrefOf = (genus: string) => `${basePath}/${genus.toLowerCase()}`;
+  const hrefOf = (genus: string) =>
+    `${basePath}/${genus.toLowerCase()}` +
+    (keepParams ? window.location.search : '');
 
   const pick = (genus: string) => {
     setOpen(false);
