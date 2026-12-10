@@ -492,6 +492,7 @@ export default function GenusTreeChart({ stats }: { stats: GenusTreeStats }) {
       genus: genusOf(i),
       epithet: graph.epithets[i],
       kind: KINDS[graph.kinds[i]],
+      is_intergeneric: !!graph.intergeneric[i],
       registrant_name: person(graph.registrantOf[i]),
       originator_name: person(graph.originatorOf[i]),
       date_of_registration:

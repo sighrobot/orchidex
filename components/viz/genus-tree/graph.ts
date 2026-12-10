@@ -31,6 +31,8 @@ export type Graph = {
   years: (number | null)[];
   // When registered, in years: the year and how far through it, or NaN.
   when: Float64Array;
+  // 1 for an intergeneric hybrid.
+  intergeneric: Uint8Array;
   // Why a hybrid is short of a parent (SEED_UNKNOWN etc.).
   flags: Uint8Array;
   // Each orchid's genus, by its place in `genera`: 0 is the tree's genus.
@@ -126,6 +128,7 @@ export function buildGraph(
     names,
     kinds: Uint8Array.from(nodes, ([, , k]) => Math.max(0, KINDS.indexOf(k))),
     years: nodes.map(([, , , y]) => y),
+    intergeneric: Uint8Array.from(nodes, (node) => node[9] ?? 0),
     when: Float64Array.from(nodes, ([, , , y, , , , , doy]) =>
       y === null
         ? NaN

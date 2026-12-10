@@ -90,6 +90,7 @@ const GRAPH_SQL = `
     SELECT n.id, n.epithet, n.kind, n.genus, n.registrant_name, n.originator_name,
       extract(year FROM n.registered_on)::int AS y,
       extract(doy FROM n.registered_on)::int AS doy,
+      CASE WHEN n.is_intergeneric THEN 1 ELSE 0 END AS ig,
       CASE WHEN n.source = 'rhs' AND n.kind IN ('primary', 'complex', 'hybrid')
         THEN CASE WHEN coalesce(has.seed, false) THEN 0 ELSE ${SEED_UNKNOWN} END
           | CASE WHEN coalesce(has.pollen, false) THEN 0 ELSE ${POLLEN_UNKNOWN} END
@@ -115,7 +116,7 @@ const GRAPH_SQL = `
     (SELECT coalesce(json_agg(genus ORDER BY gi), '[]') FROM gs) AS genera,
     (SELECT coalesce(json_agg(name ORDER BY pi), '[]') FROM pp) AS people,
     (SELECT coalesce(json_agg(json_build_array(id, epithet, kind, y, flags, gi,
-      coalesce(r.pi, -1), coalesce(o.pi, -1), doy) ORDER BY ix), '[]')
+      coalesce(r.pi, -1), coalesce(o.pi, -1), doy, ig) ORDER BY ix), '[]')
       FROM nd JOIN gs USING (genus)
       LEFT JOIN pp r ON r.name = nd.registrant_name
       LEFT JOIN pp o ON o.name = nd.originator_name
