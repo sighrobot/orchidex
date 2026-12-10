@@ -36,6 +36,7 @@ import { type Around, TreeCanvas3D } from '../genus-tree/renderer3d';
 import Find from '../genus-tree/find';
 import treeStyle from '../genus-tree/style.module.scss';
 import { genusColoring } from './color';
+import BreederFlow from './flow';
 import {
   buildNetwork,
   MIN_CROSSES,
@@ -44,7 +45,10 @@ import {
   REACH,
   type Partner,
 } from './graph';
+import BreederMap from './map';
 import style from './style.module.scss';
+import BreederTimeline from './timeline';
+import { type Hover, type ViewName, VIEWS } from './views';
 
 const THEMES: Record<'light' | 'dark', Theme> = {
   light: { fg: '#000', bg: '#fff' },
@@ -74,6 +78,7 @@ const AROUND_CHOICES = Object.keys(AROUND_LABELS) as Around[];
 const AROUND_DEFAULT: Around = 'genus';
 
 const PARAMS = {
+  view: 'view',
   orientation: 'layout',
   stack: 'stack',
   around: 'around',
@@ -139,11 +144,8 @@ export default function BreederNetworkChart() {
   // The selected breeder by name, so it lasts while the network loads and
   // as the links shown change.
   const [person, setPerson] = React.useState<string | null>(null);
-  const [hovered, setHovered] = React.useState<{
-    i: number;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [hovered, setHovered] = React.useState<Hover | null>(null);
+  const [view, setView] = React.useState<ViewName>('stack');
 
   const net = React.useMemo(() => buildNetwork(data, min), [data, min]);
   const { graph, bands } = net;
@@ -171,6 +173,8 @@ export default function BreederNetworkChart() {
   // renderer, made below on this same pass, starts that way.
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const v = params.get(PARAMS.view) as ViewName | null;
+    if (v && VIEWS.some((x) => x.view === v)) setView(v);
     const o = params.get(PARAMS.orientation);
     if (o === 'horizontal' || o === 'vertical') setOrientation(o);
     if (params.get(PARAMS.stack) === 'reach') {
@@ -208,6 +212,11 @@ export default function BreederNetworkChart() {
   const changeStack = (value: Stack) => {
     setStack(value);
     setParam(PARAMS.stack, value === 'year' ? null : value);
+  };
+  const changeView = (value: ViewName) => {
+    setView(value);
+    setHovered(null);
+    setParam(PARAMS.view, value === 'stack' ? null : value);
   };
   const changeOrientation = (value: Orientation) => {
     setOrientation(value);
@@ -365,7 +374,22 @@ export default function BreederNetworkChart() {
       </p>
 
       <div className={treeStyle.bar}>
-        <label className={treeStyle.colorBy}>
+        <div className={style.views} role='group' aria-label='View'>
+          {VIEWS.map((v) => (
+            <button
+              key={v.view}
+              type='button'
+              title={v.title}
+              aria-pressed={view === v.view}
+              onClick={() => changeView(v.view)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <label
+          className={`${treeStyle.colorBy} ${view === 'stack' ? '' : style.hidden}`}
+        >
           Position by
           <Select
             value={around}
@@ -411,7 +435,7 @@ export default function BreederNetworkChart() {
       </div>
 
       <div>
-        {person !== null && (
+        {person !== null && view !== 'flow' && (
           <div className={treeStyle.card} aria-live='polite'>
             <button
               type='button'
@@ -477,8 +501,28 @@ export default function BreederNetworkChart() {
         )}
 
         <div className={treeStyle.canvasWrap}>
+          {data && view !== 'stack' && (() => {
+            const props = {
+              net,
+              data,
+              min,
+              colors,
+              theme,
+              selected,
+              onSelect: (i: number | null) =>
+                changePerson(i === null ? null : graph.names[i]),
+              onHover: setHovered,
+            };
+            return view === 'map' ? (
+              <BreederMap {...props} />
+            ) : view === 'timeline' ? (
+              <BreederTimeline {...props} />
+            ) : (
+              <BreederFlow {...props} />
+            );
+          })()}
           <canvas
-            className={treeStyle.canvas}
+            className={`${treeStyle.canvas} ${view === 'stack' ? '' : style.hidden}`}
             ref={canvasRef}
             role='img'
             aria-label={`Breeder network: ${plural(graph.n, 'breeder', 'breeders')} in ${plural(net.pairs, 'linked pair', 'linked pairs')}`}
@@ -516,7 +560,9 @@ export default function BreederNetworkChart() {
             </div>
           )}
 
-          <div className={treeStyle.zoom}>
+          <div
+            className={`${treeStyle.zoom} ${view === 'stack' ? '' : style.hidden}`}
+          >
             <Button
               variant='outline'
               size='icon'
