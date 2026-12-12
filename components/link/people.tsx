@@ -4,9 +4,13 @@ import { Grex } from 'lib/types';
 type PeopleKind = 'registrant' | 'originator';
 type MinGrex = Pick<Grex, 'registrant_name'>;
 
-export const makeHrefPeople = (grex: MinGrex, kind: PeopleKind) => {
-  return `/registrant/${encodeURIComponent(grex[`${kind}_name`])}`;
-};
+// A person's page, /people/<name>: one page whether they registered a
+// record, originated it, or both.
+export const makeHrefPerson = (name: string) =>
+  `/people/${encodeURIComponent(name)}`;
+
+export const makeHrefPeople = (grex: MinGrex, kind: PeopleKind) =>
+  makeHrefPerson(grex[`${kind}_name`]);
 
 export const LinkPeople = ({
   grex,

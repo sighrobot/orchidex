@@ -20,6 +20,17 @@ const nextConfig = {
   sassOptions: {
     loadPaths: [path.join(__dirname, 'styles')],
   },
+
+  // Registrant pages became people pages, which also cover originators.
+  async redirects() {
+    return [
+      {
+        source: '/registrant/:name',
+        destination: '/people/:name',
+        permanent: true,
+      },
+    ];
+  },
 };
 
 module.exports = nextConfig;

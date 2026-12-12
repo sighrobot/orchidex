@@ -1,7 +1,8 @@
 import type { MetadataRoute } from 'next';
 
 import { makeHrefGrex } from 'components/link/grex';
-import { makeHrefPeople } from 'components/link/people';
+import { makeHrefPerson } from 'components/link/people';
+import { UNKNOWN_ORIGINATOR } from 'lib/people';
 import { GENUS_TO_ABBREVIATION } from 'lib/abbreviations';
 import { SITE_URL, SITEMAP_IDS } from 'lib/sitemap';
 import { queryOrThrow } from 'lib/storage/pg';
@@ -63,22 +64,21 @@ export default async function sitemap(props: {
       ]);
     }
 
-    // Everyone with a registrant page: anyone who registered or originated
-    // an RHS record.
+    // Everyone with a people page: anyone who registered or originated an
+    // RHS record. RHS's placeholders (originator unknown, a natural hybrid's
+    // registrant) aren't people, and the records table doesn't link them.
     case 'people': {
       const people = (await queryOrThrow(
         `SELECT DISTINCT p.name
          FROM core.node n
          CROSS JOIN LATERAL (VALUES (n.registrant_name), (n.originator_name)) p(name)
-         WHERE n.source = 'rhs' AND p.name <> ''
+         WHERE n.source = 'rhs' AND p.name <> '' AND p.name <> $1
+           AND p.name NOT ILIKE '%natural hybrid%'
          ORDER BY p.name`,
+        [UNKNOWN_ORIGINATOR],
       )) as unknown as { name: string }[];
 
-      return entries(
-        people.map(({ name }) =>
-          makeHrefPeople({ registrant_name: name }, 'registrant'),
-        ),
-      );
+      return entries(people.map(({ name }) => makeHrefPerson(name)));
     }
 
     // Every orchid page whose id ends in the file's digit. 'na' is RHS's

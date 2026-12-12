@@ -30,7 +30,7 @@ app/                          # Next.js App Router
     (authenticated)/          # Protected routes (account, lists)
     [genus]/                  # Dynamic genus detail pages
     learn/                    # Educational tools (hybridize, parentage, etc.)
-    registrant/[r]/           # Individual registrant pages
+    people/[name]/            # A person's page: what they registered and originated
     recent/                   # Recently registered hybrids
   (noSearch)/                 # Layout group without search bar
     (index)/                  # Home page
