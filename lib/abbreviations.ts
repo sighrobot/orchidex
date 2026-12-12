@@ -1960,6 +1960,7 @@ export const GENUS_TO_ABBREVIATION = {
   Oeorchis: 'Oec.',
   Otoglochilum: 'Oth.',
   Paraphalanthe: 'Pplt.',
+  Paraphaluisia: 'Prls.',
   Oerstedella: 'Oe.',
   Otoglossum: 'Oto.',
   Paraphalraecum: 'Prec.',
