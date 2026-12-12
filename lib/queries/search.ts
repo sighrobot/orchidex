@@ -76,12 +76,8 @@ function writtenParent(
   return conds.join(' AND ');
 }
 
-// Any name core.names has for an orchid (its own, its synonyms, the spellings
-// RHS used), on the row aliased `k`. Epithets are compared by name_key, so
-// rank words don't matter: "villosum boxallii" finds "villosum var.
-// boxallii". The key is norm(genus) and name_key(epithet), so the LIKEs on it
-// follow from the conditions after them and only let its trigram index find
-// the rows.
+// Any name core.names has for an orchid. The LIKEs on k.key only let its
+// trigram index narrow the rows.
 function anyName({ genus, epithet }: Parent, add: AddParam) {
   const conds: string[] = [];
   if (genus) {
@@ -103,21 +99,10 @@ function anyName({ genus, epithet }: Parent, add: AddParam) {
   return `(${conds.join(' AND ')})`;
 }
 
-// Orchids with the given parents, in either direction (seed × pollen or
-// pollen × seed). A parent matches by the name the registration wrote, or by
-// any name of the orchid core.edge resolved it to: so a synonym finds the
-// hybrids registered under the accepted name and the other way round, and a
-// WCVP natural hybrid, which has no written parents, is found by its
-// resolved ones. Written names still count for the few parents that never
-// resolved. A parent given by genus alone is matched by the written name
-// only: it would add a handful of rows for ten times the time (Phalaenopsis:
-// 41,980 rows in 0.13 s; 41,990 in 1.3 s).
-//
-// The candidates are the orchids a parent with an epithet matches: by a scan
-// of the written names, or through the names index and core.edge. Each gets a
-// flag per parent and role, and is kept if one direction has both. An OR with
-// an IN on the resolved children would stop Postgres scanning core.node in
-// parallel.
+// Orchids with the given parents, either way round. A parent matches by its
+// written name or, if it has an epithet, by any name of its resolved node, so
+// synonyms match. Built as a UNION ALL, not OR ... IN, so core.node is still
+// scanned in parallel.
 function parentCondition(p: SearchParams, add: AddParam) {
   const parents = [
     { genus: p.g1, epithet: p.e1 },
@@ -128,7 +113,7 @@ function parentCondition(p: SearchParams, add: AddParam) {
     roles.map((role) => ({ parent, i, role, flag: `${role}${i}` }))
   );
 
-  // With no epithet there's nothing to resolve: the written names, as before.
+  // Genus only: written names, as before.
   if (!parents.some((x) => x.epithet)) {
     const [seed0, pollen0, seed1, pollen1] = slots.map((x) =>
       writtenParent(x.role, x.parent, add, 'n')
