@@ -6,13 +6,9 @@ export const ROLE_LABELS: Record<PersonRole, string> = {
   registered: 'Registered for others',
 };
 
-// The first three slots of the dataviz reference palette (blue, orange,
-// aqua), stepped for each surface. Validated in both modes; orange and aqua
-// fall under 3:1 on white, so the legend and tooltips always name the role.
-export const ROLE_COLORS: Record<
-  'light' | 'dark',
-  Record<PersonRole, string>
-> = {
-  light: { both: '#257de0', originated: '#f47230', registered: '#00b894' },
-  dark: { both: '#338ced', originated: '#e76624', registered: '#00a888' },
+// Each role as a shade of the text colour: their own crosses darkest.
+export const ROLE_ALPHA: Record<PersonRole, number> = {
+  both: 1,
+  originated: 0.5,
+  registered: 0.2,
 };

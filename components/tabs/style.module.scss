@@ -6,9 +6,6 @@
   nav {
     border-bottom: 1px solid t.fg();
     display: flex;
-    // Scrolls sideways when the tabs don't fit.
-    overflow-x: auto;
-    scrollbar-width: none;
 
     button {
       background: transparent;
@@ -19,8 +16,6 @@
       align-items: center;
       padding: 10px;
       height: 100%;
-      flex-shrink: 0;
-      white-space: nowrap;
       user-select: none;
       transition: 100ms ease background;
       text-transform: uppercase;

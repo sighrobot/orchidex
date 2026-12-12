@@ -1,0 +1,264 @@
+@use 'theme' as t;
+
+$contents: 180px;
+$stack: 900px;
+
+// The subject, what it is in a sentence, and its key figures.
+.header {
+  padding: 24px 0 28px;
+  border-bottom: 1px solid t.fg();
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 44px);
+  font-weight: 300;
+  line-height: 1.1;
+}
+
+.summary {
+  max-width: 720px;
+  margin-top: 10px;
+  font-size: 18px;
+  line-height: 1.45;
+  color: t.fg(0.8);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 16px 24px;
+  margin-top: 28px;
+
+  > div {
+    padding-top: 8px;
+    border-top: 1px solid t.fg(0.15);
+  }
+
+  dt {
+    font-size: 13px;
+    color: t.fg(0.65);
+  }
+
+  dd {
+    margin: 2px 0 0;
+    font-size: 30px;
+    font-weight: 300;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+
+  small {
+    display: block;
+    margin-top: 2px;
+    font-size: 13px;
+    color: t.fg(0.65);
+  }
+
+  @media (max-width: 600px) {
+    gap: 12px 16px;
+
+    dd {
+      font-size: 24px;
+    }
+  }
+}
+
+// Contents beside the sections; above them, in a row, on narrow screens.
+.body {
+  display: grid;
+  grid-template-columns: $contents minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+
+  @media (max-width: $stack) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+.contents {
+  position: sticky;
+  top: 0;
+  padding-top: 32px;
+  font-size: 14px;
+
+  ol {
+    border-left: 1px solid t.fg(0.15);
+  }
+
+  a {
+    display: block;
+    margin-left: -1px;
+    padding: 6px 0 6px 14px;
+    border-left: 2px solid transparent;
+    color: t.fg(0.65);
+    text-decoration: none;
+
+    &:hover {
+      color: t.fg();
+    }
+
+    &[aria-current='true'] {
+      border-left-color: t.fg();
+      color: t.fg();
+    }
+  }
+
+  @media (max-width: $stack) {
+    z-index: 2;
+    margin: 0 -10px;
+    padding: 0 10px;
+    background: t.bg();
+    border-bottom: 1px solid t.fg(0.15);
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    ol {
+      display: flex;
+      border-left: 0;
+    }
+
+    a {
+      margin: 0 0 -1px;
+      padding: 12px 12px 10px;
+      border-left: 0;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+
+      &[aria-current='true'] {
+        border-bottom-color: t.fg();
+      }
+    }
+  }
+}
+
+.sections {
+  min-width: 0;
+}
+
+.section {
+  padding: 32px 0 40px;
+  border-bottom: 1px solid t.fg(0.15);
+  scroll-margin-top: 48px;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.lede {
+  max-width: 720px;
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: t.fg(0.8);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 32px 32px;
+  margin-top: 24px;
+}
+
+.panel {
+  grid-column: span 12;
+  min-width: 0;
+
+  @media (max-width: $stack) {
+    grid-column: span 12 !important;
+  }
+}
+
+@each $n in 3, 4, 6, 8, 9, 12 {
+  .span#{$n} {
+    grid-column: span $n;
+  }
+}
+
+.panelLabel {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.note,
+.empty {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: t.fg(0.65);
+}
+
+.empty {
+  margin-top: 0;
+  font-size: 14px;
+}
+
+// Bars: label and value on a line, the bar under them.
+.bars {
+  font-size: 14px;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 6px 0;
+  }
+
+  a {
+    text-decoration: underline;
+    text-decoration-color: t.fg(0.3);
+    text-underline-offset: 2px;
+
+    &:hover {
+      text-decoration-color: t.fg();
+    }
+  }
+}
+
+.barLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barValue {
+  color: t.fg(0.65);
+  font-variant-numeric: tabular-nums;
+}
+
+.barTrack {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: t.fg(0.06);
+
+  span {
+    display: block;
+    height: 100%;
+    background: t.fg(0.5);
+  }
+}
+
+.more {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: t.fg(0.65);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:hover {
+    color: t.fg();
+  }
+}

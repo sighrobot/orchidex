@@ -6,14 +6,22 @@ import { VisualizationSpec } from 'vega-embed';
 import VegaLite from 'components/vega-lite';
 import { PersonSummary } from 'lib/people';
 
-import style from './style.module.scss';
-
 const TOP = 10;
+
+// The y axis's width here and in the timeline above, so their years line up.
+export const AXIS_WIDTH = 120;
+
+// Whether the chart shows years, not decades: for a career of 20 years or
+// less.
+export const generaByYear = ({ genus_years: rows }: PersonSummary) => {
+  const years = rows.map(({ year }) => year);
+  return !years.length || Math.max(...years) - Math.min(...years) <= 20;
+};
 const OTHER = 'Other genera';
 
 // Which genera they worked in, and when: their top genera by period, the
-// rest together. Periods are decades, or years for a career of 20 years or
-// less.
+// rest together, darker for more. Periods are decades, or years for a career
+// of 20 years or less.
 export default function GeneraOverTime({
   summary,
 }: {
@@ -21,11 +29,10 @@ export default function GeneraOverTime({
 }) {
   const { genus_years: rows, genera } = summary;
 
-  const { spec, height, byYear } = React.useMemo(() => {
+  const { spec, height } = React.useMemo(() => {
     const top = new Set(genera.slice(0, TOP).map(({ genus }) => genus));
     const years = rows.map(({ year }) => year);
-    const span = years.length ? Math.max(...years) - Math.min(...years) : 0;
-    const byYear = span <= 20;
+    const byYear = generaByYear(summary);
 
     const cells = new Map<
       string,
@@ -77,7 +84,7 @@ export default function GeneraOverTime({
         x: {
           field: 'label',
           type: 'ordinal',
-          scale: { domain: periods },
+          scale: { domain: periods, paddingInner: 0.2 },
           title: null,
           axis: {
             labelAngle: 0,
@@ -90,6 +97,7 @@ export default function GeneraOverTime({
           field: 'genus',
           type: 'nominal',
           sort: order,
+          scale: { paddingInner: 0.15 },
           title: null,
           axis: {
             domain: false,
@@ -97,7 +105,9 @@ export default function GeneraOverTime({
             labelFontStyle: {
               expr: `datum.value === '${OTHER}' ? 'normal' : 'italic'`,
             },
-            labelLimit: 180,
+            labelLimit: AXIS_WIDTH - 10,
+            minExtent: AXIS_WIDTH,
+            maxExtent: AXIS_WIDTH,
           },
         },
         fill: { value: 'black' },
@@ -119,24 +129,8 @@ export default function GeneraOverTime({
       },
     };
 
-    return { spec, height: order.length * 26 + 24, byYear };
-  }, [rows, genera]);
+    return { spec, height: order.length * 24 + 24 };
+  }, [summary]);
 
-  if (rows.length === 0) {
-    return (
-      <p className={style.empty}>
-        None of their records has a registration date.
-      </p>
-    );
-  }
-
-  return (
-    <section className={style.section}>
-      <p className={style.caption}>
-        Their records per {byYear ? 'year' : 'decade'} in their top genera.
-        Darker is more.
-      </p>
-      <VegaLite id='person-genera' height={height} spec={spec} />
-    </section>
-  );
+  return <VegaLite id='person-genera' height={height} spec={spec} />;
 }

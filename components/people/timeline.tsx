@@ -4,15 +4,16 @@ import React from 'react';
 import { VisualizationSpec } from 'vega-embed';
 
 import VegaLite from 'components/vega-lite';
-import { useResolvedTheme } from 'lib/hooks/useResolvedTheme';
 import { PERSON_ROLES, PersonSummary } from 'lib/people';
 
-import { ROLE_COLORS, ROLE_LABELS } from './roles';
+import { AXIS_WIDTH } from './genera';
+import { ROLE_ALPHA, ROLE_LABELS } from './roles';
+import style from './style.module.scss';
 
-// Registrations per year, stacked by the person's role in each. The roles'
-// legend is the list beside it on the page.
-export default function Timeline({ years }: { years: PersonSummary['years'] }) {
-  const theme = useResolvedTheme() === 'dark' ? 'dark' : 'light';
+// Registrations per year, stacked by the person's role in each, with the
+// roles' totals as its legend.
+export default function Timeline({ summary }: { summary: PersonSummary }) {
+  const { years } = summary;
 
   const spec = React.useMemo((): VisualizationSpec => {
     // Every year of the career, so a year with none shows as a gap.
@@ -40,19 +41,20 @@ export default function Timeline({ years }: { years: PersonSummary['years'] }) {
       height: 'container',
       padding: 0,
       data: { values },
-      mark: { type: 'bar', cornerRadiusEnd: 2 },
+      mark: { type: 'bar' },
       encoding: {
         x: {
           field: 'year',
           type: 'ordinal',
           title: null,
-          scale: { domain, paddingInner: 0.15 },
+          scale: { domain, paddingInner: 0.2 },
           axis: {
             grid: false,
             labelAngle: 0,
             labelOverlap: 'greedy',
-            labelSeparation: 6,
+            labelSeparation: 8,
             ticks: false,
+            domainColor: 'rgba(0, 0, 0, 0.3)',
           },
         },
         y: {
@@ -64,8 +66,11 @@ export default function Timeline({ years }: { years: PersonSummary['years'] }) {
           axis: {
             domain: false,
             ticks: false,
-            gridColor: 'rgba(0, 0, 0, 0.05)',
+            gridColor: 'rgba(0, 0, 0, 0.06)',
             tickMinStep: 1,
+            tickCount: 4,
+            minExtent: AXIS_WIDTH,
+            maxExtent: AXIS_WIDTH,
           },
         },
         color: {
@@ -74,7 +79,7 @@ export default function Timeline({ years }: { years: PersonSummary['years'] }) {
           legend: null,
           scale: {
             domain: PERSON_ROLES,
-            range: PERSON_ROLES.map((r) => ROLE_COLORS[theme][r]),
+            range: PERSON_ROLES.map((r) => `rgba(0, 0, 0, ${ROLE_ALPHA[r]})`),
           },
         },
         order: { field: 'order' },
@@ -90,7 +95,20 @@ export default function Timeline({ years }: { years: PersonSummary['years'] }) {
         ],
       },
     };
-  }, [years, theme]);
+  }, [years]);
 
-  return <VegaLite id='person-timeline' height={140} spec={spec} />;
+  return (
+    <>
+      <ul className={style.legend}>
+        {PERSON_ROLES.map((role) => (
+          <li className={summary.roles[role] ? '' : style.none} key={role}>
+            <i aria-hidden style={{ opacity: ROLE_ALPHA[role] }} />
+            {ROLE_LABELS[role]}
+            <strong>{summary.roles[role].toLocaleString()}</strong>
+          </li>
+        ))}
+      </ul>
+      <VegaLite id='person-timeline' height={180} spec={spec} />
+    </>
+  );
 }

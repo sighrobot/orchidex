@@ -1,202 +1,89 @@
 @use 'theme' as t;
 
-$stack: 850px;
-
-.section {
-  padding: 20px 0;
+.muted {
+  color: t.fg(0.65);
 }
 
-.sectionTitle {
-  margin: 30px 0 6px;
-  font-size: 15px;
-  font-weight: 500;
-
-  &:first-child {
-    margin-top: 0;
-  }
-}
-
-.caption {
-  max-width: 640px;
-  margin-bottom: 12px;
-  color: t.fg(0.7);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.empty {
-  padding: 20px 0;
-  color: t.fg(0.7);
-  font-size: 14px;
-}
-
-// The records tab: genera beside the table.
-.columns {
-  display: flex;
-
-  @media (max-width: $stack) {
-    flex-direction: column;
-  }
-}
-
-.genusFacet {
-  flex-shrink: 0;
-  width: 240px;
-  max-width: unset !important;
-  max-height: 80vh;
-  align-self: flex-start;
-  overflow-y: auto;
-  margin-right: 20px;
-  background: t.bg(0.5);
-
-  * {
-    font-size: 14px !important;
-  }
-
-  @media (max-width: $stack) {
-    max-height: 160px;
-    width: 100%;
-  }
-}
-
-.list {
-  padding: 20px 10px 0;
-  flex-grow: 1;
-  min-width: 0;
-}
-
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.more {
-  display: flex;
-  justify-content: center;
-  margin: 24px 0;
-}
-
-// Ranked lists of people, two or four to a row.
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px 40px;
-}
-
-.ranked {
-  font-size: 14px;
-
-  li {
-    display: flex;
-    gap: 12px;
-    padding: 3px 0;
-    border-bottom: 1px solid t.fg(0.08);
-  }
-
-  a {
-    overflow: hidden;
-    text-decoration: underline;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .count {
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
-    color: t.fg(0.7);
-  }
-}
-
-.graph {
-  width: 100%;
-  border: 1px solid t.fg(0.1);
-  border-radius: 4px;
-}
-
-.note {
-  margin-top: 12px;
-  color: t.fg(0.7);
-  font-size: 13px;
-}
-
-// Big numbers in a row.
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.tile {
-  padding: 14px 16px;
-  background: t.bg(0.5);
-  border: 1px solid t.fg(0.08);
-  border-radius: 4px;
-
-  strong {
-    display: block;
-    font-size: 26px;
-    font-weight: 300;
-    font-variant-numeric: tabular-nums;
-  }
-
-  span {
-    color: t.fg(0.7);
-    font-size: 13px;
-  }
-}
-
-// A breeding line: records left to right, oldest first.
-.line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  padding: 10px 0;
-  border-bottom: 1px solid t.fg(0.08);
-  font-size: 14px;
-
-  a {
-    text-decoration: underline;
-  }
-
-  .year {
-    color: t.fg(0.6);
-    font-size: 12px;
-  }
-
-  .arrow {
-    color: t.fg(0.4);
-  }
-}
-
+// A chart's key: a swatch, a name and, for the timeline, a total.
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 8px;
+  gap: 6px 24px;
+  margin-bottom: 14px;
   font-size: 13px;
 
-  span {
+  li {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   i {
-    display: inline-block;
     width: 10px;
     height: 10px;
-    border-radius: 2px;
+    background: t.fg();
+  }
+
+  strong {
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
 
   .tick {
-    width: 12px;
+    width: 14px;
     height: 2px;
-    border-radius: 0;
+    opacity: 0.35;
   }
+}
+
+.none {
+  color: t.fg(0.4);
+}
+
+// Their own breeding lines: each a row of records, oldest first.
+.lines {
+  > li {
+    padding: 12px 0;
+    border-top: 1px solid t.fg(0.1);
+
+    &:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+  }
+}
+
+.lineLength {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: t.fg(0.65);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 0;
+  font-size: 14px;
+
+  li {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+
+    & + li::before {
+      content: '→';
+      margin: 0 10px;
+      color: t.fg(0.4);
+    }
+  }
+}
+
+.year {
+  font-size: 12px;
+  color: t.fg(0.6);
+  font-variant-numeric: tabular-nums;
 }
 
 .changes {
@@ -204,23 +91,24 @@ $stack: 850px;
 
   li {
     display: grid;
-    grid-template-columns: 100px minmax(0, 1fr);
+    grid-template-columns: 96px minmax(0, 1fr);
     gap: 4px 16px;
     padding: 10px 0;
-    border-bottom: 1px solid t.fg(0.08);
+    border-top: 1px solid t.fg(0.1);
 
-    @media (max-width: $stack) {
+    &:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    @media (max-width: 600px) {
       grid-template-columns: minmax(0, 1fr);
     }
   }
 
   time {
-    color: t.fg(0.6);
+    color: t.fg(0.65);
     font-variant-numeric: tabular-nums;
-  }
-
-  a {
-    text-decoration: underline;
   }
 
   dl {
@@ -231,11 +119,28 @@ $stack: 850px;
     font-size: 13px;
   }
 
-  dt {
-    color: t.fg(0.6);
-  }
-
+  dt,
   del {
     color: t.fg(0.6);
   }
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.count {
+  margin-left: auto;
+  font-size: 13px;
+  color: t.fg(0.65);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin: 24px 0;
 }

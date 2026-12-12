@@ -10,13 +10,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ButtonSimple } from 'components/button-simple/button-simple';
 import {
   GrexTable,
   GrexTableColumn,
   GrexTableSort,
 } from 'components/grex/table';
-import VizList from 'components/viz/list';
+import { Empty } from 'components/report/report';
 import { usePersonPages } from 'lib/hooks/usePerson';
 import {
   PERSON_ROLES,
@@ -31,7 +30,6 @@ import { ROLE_LABELS } from './roles';
 import style from './style.module.scss';
 
 const ALL = 'all';
-const ALL_GENERA = 'All genera';
 
 const KIND_LABELS: Record<string, string> = {
   primary: 'Primary',
@@ -73,7 +71,7 @@ export default function PeopleRecords({
   summary: PersonSummary;
   firstPage: PersonPage;
 }) {
-  const [genus, setGenus] = React.useState(ALL_GENERA);
+  const [genus, setGenus] = React.useState(ALL);
   const [role, setRole] = React.useState<PersonRole | typeof ALL>(ALL);
   const [kind, setKind] = React.useState(ALL);
   const [sort, setSort] = React.useState<PersonSort>('newest');
@@ -82,7 +80,7 @@ export default function PeopleRecords({
     name,
     {
       role: role === ALL ? null : role,
-      genus: genus === ALL_GENERA ? null : genus,
+      genus: genus === ALL ? null : genus,
       kind: kind === ALL ? null : kind,
       sort,
     },
@@ -103,106 +101,87 @@ export default function PeopleRecords({
       : []),
   ];
 
-  const facets = summary.genera
-    .map(({ genus, c }) => ({
-      score: c,
-      grex: { genus, epithet: '' },
-      id: genus,
-    }))
-    .concat([
-      {
-        score: summary.total,
-        grex: { genus: ALL_GENERA, epithet: '' },
-        id: ALL_GENERA,
-      },
-    ]);
-
   return (
-    <section className={style.columns}>
-      <VizList
-        activeId={genus}
-        className={style.genusFacet}
-        data={facets}
-        renderField={({ grex: g = {} }) => (
-          <ButtonSimple
-            onClick={() => setGenus(g.genus)}
-            style={{
-              textOverflow: 'ellipsis',
-              overflow: 'hidden',
-              whiteSpace: 'nowrap',
-              width: '100%',
-              textAlign: 'left',
-              textDecoration: 'none',
-            }}
-          >
-            {g.genus === ALL_GENERA ? g.genus : <em>{g.genus}</em>}
-          </ButtonSimple>
+    <>
+      <div className={style.filters}>
+        <Select value={genus} onValueChange={setGenus}>
+          <SelectTrigger aria-label='Genus' size='sm'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Every genus</SelectItem>
+            {summary.genera.map(({ genus: g, c }) => (
+              <SelectItem key={g} value={g}>
+                <em>{g}</em> ({c.toLocaleString()})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={role}
+          onValueChange={(v) => setRole(v as PersonRole | typeof ALL)}
+        >
+          <SelectTrigger aria-label='Role' size='sm'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Every role</SelectItem>
+            {PERSON_ROLES.map((r) => (
+              <SelectItem disabled={!summary.roles[r]} key={r} value={r}>
+                {ROLE_LABELS[r]} ({summary.roles[r].toLocaleString()})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={kind} onValueChange={setKind}>
+          <SelectTrigger aria-label='Kind' size='sm'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Every kind</SelectItem>
+            {kinds.map(({ kind: k, c }) => (
+              <SelectItem key={k} value={k}>
+                {KIND_LABELS[k] ?? k} ({c.toLocaleString()})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {!isLoading && (
+          <span className={style.count}>
+            {total.toLocaleString()} {total === 1 ? 'record' : 'records'}
+          </span>
         )}
-        getCount={(d) => d.score}
-        showBars={false}
+      </div>
+
+      <GrexTable
+        activeRegId={name}
+        columns={DESCENDANTS}
+        grexes={items}
+        isLoading={isLoading}
+        onSort={onSort}
+        people='both'
+        renderEmpty={() => <Empty>No records match.</Empty>}
+        sort={TABLE_SORT[sort]}
+        sortKeys={{ name: 'name', date: 'date' }}
       />
 
-      <section className={style.list}>
-        <div className={style.filters}>
-          <Select
-            value={role}
-            onValueChange={(v) => setRole(v as PersonRole | typeof ALL)}
+      {numLeft > 0 && (
+        <div className={style.more}>
+          <Button
+            className='cursor-pointer'
+            disabled={isLoadingMore}
+            onClick={loadMore}
+            variant='outline'
           >
-            <SelectTrigger aria-label='Role' size='sm'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>Every role</SelectItem>
-              {PERSON_ROLES.map((r) => (
-                <SelectItem disabled={!summary.roles[r]} key={r} value={r}>
-                  {ROLE_LABELS[r]} ({summary.roles[r].toLocaleString()})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={kind} onValueChange={setKind}>
-            <SelectTrigger aria-label='Kind' size='sm'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>Every kind</SelectItem>
-              {kinds.map(({ kind: k, c }) => (
-                <SelectItem key={k} value={k}>
-                  {KIND_LABELS[k] ?? k} ({c.toLocaleString()})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            {isLoadingMore
+              ? 'Loading…'
+              : `Show more (${numLeft.toLocaleString()} left)`}
+          </Button>
         </div>
-
-        <GrexTable
-          activeRegId={name}
-          columns={DESCENDANTS}
-          grexes={items}
-          isLoading={isLoading}
-          onSort={onSort}
-          people='both'
-          renderEmpty={() => <p className={style.empty}>No records match.</p>}
-          sort={TABLE_SORT[sort]}
-          sortKeys={{ name: 'name', date: 'date' }}
-        />
-
-        {numLeft > 0 && (
-          <div className={style.more}>
-            <Button
-              className='cursor-pointer'
-              disabled={isLoadingMore}
-              onClick={loadMore}
-              variant='outline'
-            >
-              {isLoadingMore
-                ? 'Loading…'
-                : `Show more (${numLeft.toLocaleString()} left)`}
-            </Button>
-          </div>
-        )}
-      </section>
-    </section>
+      )}
+    </>
   );
 }
