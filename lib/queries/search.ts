@@ -32,39 +32,138 @@ const NORMALIZED = [
 // Wrap a value in double quotes for an exact match; otherwise it's a
 // "contains" match. LIKE wildcards are left alone on purpose, so `_` matches
 // any one character.
-function matchColumn(column: string, value: string, add: AddParam) {
-  const normalized = NORMALIZED.includes(column);
+function parseTerm(value: string) {
   const isExact =
     value.length > 1 && value.startsWith('"') && value.endsWith('"');
-  const raw = isExact ? value.slice(1, -1) : value;
-  const left = normalized ? `core.norm(n.${column})` : `lower(n.${column})`;
-  const term = normalized ? `core.norm(${add(raw)})` : add(raw.toLowerCase());
+  return { isExact, raw: isExact ? value.slice(1, -1) : value };
+}
 
+function compare(left: string, term: string, isExact: boolean) {
   return isExact ? `${left} = ${term}` : `${left} LIKE '%' || ${term} || '%'`;
 }
 
-function parentSide(
-  role: 'seed' | 'pollen',
-  genus: string | undefined,
-  epithet: string | undefined,
-  add: AddParam
+function matchColumn(
+  column: string,
+  value: string,
+  add: AddParam,
+  alias = 'n'
 ) {
-  const conds: string[] = [];
-  if (genus) conds.push(matchColumn(`${role}_parent_genus`, genus, add));
-  if (epithet) conds.push(matchColumn(`${role}_parent_epithet`, epithet, add));
-  return conds;
+  const normalized = NORMALIZED.includes(column);
+  const { isExact, raw } = parseTerm(value);
+  const left = normalized
+    ? `core.norm(${alias}.${column})`
+    : `lower(${alias}.${column})`;
+  const term = normalized ? `core.norm(${add(raw)})` : add(raw.toLowerCase());
+  return compare(left, term, isExact);
 }
 
+type Parent = { genus?: string; epithet?: string };
+
+// A parent as the registration wrote it.
+function writtenParent(
+  role: 'seed' | 'pollen',
+  { genus, epithet }: Parent,
+  add: AddParam,
+  alias: string
+) {
+  const conds: string[] = [];
+  if (genus) {
+    conds.push(matchColumn(`${role}_parent_genus`, genus, add, alias));
+  }
+  if (epithet) {
+    conds.push(matchColumn(`${role}_parent_epithet`, epithet, add, alias));
+  }
+  return conds.join(' AND ');
+}
+
+// Any name core.names has for an orchid. The LIKEs on k.key only let its
+// trigram index narrow the rows.
+function anyName({ genus, epithet }: Parent, add: AddParam) {
+  const conds: string[] = [];
+  if (genus) {
+    const { isExact, raw } = parseTerm(genus);
+    const g = `core.norm(${add(raw)})`;
+    conds.push(
+      isExact ? `k.key LIKE ${g} || ' %'` : `k.key LIKE '%' || ${g} || '%'`,
+      compare('core.norm(k.genus)', g, isExact)
+    );
+  }
+  if (epithet) {
+    const { isExact, raw } = parseTerm(epithet);
+    const e = `core.name_key('', ${add(raw)})`;
+    conds.push(
+      isExact ? `k.key LIKE '% ' || ${e}` : `k.key LIKE '%' || ${e} || '%'`,
+      compare(`core.name_key('', k.epithet)`, e, isExact)
+    );
+  }
+  return `(${conds.join(' AND ')})`;
+}
+
+// Orchids with the given parents, either way round. A parent matches by its
+// written name or, if it has an epithet, by any name of its resolved node, so
+// synonyms match. Built as a UNION ALL, not OR ... IN, so core.node is still
+// scanned in parallel.
 function parentCondition(p: SearchParams, add: AddParam) {
-  const asListed = [
-    ...parentSide('seed', p.g1, p.e1, add),
-    ...parentSide('pollen', p.g2, p.e2, add),
-  ];
-  const reversed = [
-    ...parentSide('seed', p.g2, p.e2, add),
-    ...parentSide('pollen', p.g1, p.e1, add),
-  ];
-  return `((${asListed.join(' AND ')}) OR (${reversed.join(' AND ')}))`;
+  const parents = [
+    { genus: p.g1, epithet: p.e1 },
+    { genus: p.g2, epithet: p.e2 },
+  ].filter((x) => x.genus || x.epithet);
+  const roles = ['seed', 'pollen'] as const;
+  const slots = parents.flatMap((parent, i) =>
+    roles.map((role) => ({ parent, i, role, flag: `${role}${i}` }))
+  );
+
+  // Genus only: written names, as before.
+  if (!parents.some((x) => x.epithet)) {
+    const [seed0, pollen0, seed1, pollen1] = slots.map((x) =>
+      writtenParent(x.role, x.parent, add, 'n')
+    );
+    return parents.length === 1
+      ? `((${seed0}) OR (${pollen0}))`
+      : `((${seed0} AND ${pollen1}) OR (${seed1} AND ${pollen0}))`;
+  }
+
+  const written = slots.map((x) => writtenParent(x.role, x.parent, add, 'm'));
+  const names = parents.map((x) => (x.epithet ? anyName(x, add) : null));
+  const byWritten = written.map((w, j) => `(${w}) AS ${slots[j].flag}`);
+  const byEither = slots.map(({ i, role, flag }, j) =>
+    names[i]
+      ? `(${written[j]}) OR (e.role = '${role}' AND k.p${i}) AS ${flag}`
+      : `(${written[j]}) AS ${flag}`
+  );
+
+  const has = (flag: string) => `bool_or(c.${flag})`;
+  const keep =
+    parents.length === 1
+      ? `${has('seed0')} OR ${has('pollen0')}`
+      : `(${has('seed0')} AND ${has('pollen1')}) OR (${has('seed1')} AND ${has(
+          'pollen0'
+        )})`;
+
+  return `n.id IN (
+    SELECT c.id FROM (
+      SELECT m.id, ${byWritten.join(', ')}
+      FROM core.node m
+      WHERE ${written
+        .filter((_, j) => names[slots[j].i])
+        .map((w) => `(${w})`)
+        .join(' OR ')}
+      UNION ALL
+      SELECT m.id, ${byEither.join(', ')}
+      FROM (
+        SELECT k.node_id, ${names
+          .flatMap((nm, i) => (nm ? [`bool_or(${nm}) AS p${i}`] : []))
+          .join(', ')}
+        FROM core.names k
+        WHERE ${names.filter(Boolean).join(' OR ')}
+        GROUP BY k.node_id
+      ) k
+      JOIN core.edge e ON e.parent_id = k.node_id
+      JOIN core.node m ON m.id = e.child_id
+    ) c
+    GROUP BY c.id
+    HAVING ${keep}
+  )`;
 }
 
 // The kinds (lib/types.ts) each filter matches. Natural hybrids also count as
